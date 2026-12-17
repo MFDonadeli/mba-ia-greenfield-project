@@ -71,7 +71,8 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
    - `UPLOAD_MAX_BYTES` com default `10737418240`;
    - `UPLOAD_PART_SIZE_BYTES` com min `5242880` e default `16777216`;
    - `UPLOAD_URL_TTL_SECONDS` com default `3600` e `PLAYBACK_URL_TTL_SECONDS` com default `21600`;
-   - `REDIS_HOST` com default `valkey` e `REDIS_PORT` porta com default `6379`.
+   - `REDIS_HOST` com default `valkey` e `REDIS_PORT` porta com default `6379`;
+   - `QUEUE_PREFIX` string opcional com default `bull` (isolamento da fila nos testes, per `phase-03-videos/TD-12` Note).
 2. Criar `src/config/storage.config.ts` com `registerAs('storage', …)`:
    - `endpoint` e `publicEndpoint` (fallback para `endpoint`);
    - `region`, `accessKeyId`, `secretAccessKey`, `bucket`;
@@ -79,10 +80,10 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
    - `uploadMaxBytes`, `uploadPartSizeBytes`, `uploadUrlTtlSeconds`, `playbackUrlTtlSeconds`;
 
    (per `phase-03-videos/TD-04`, `phase-01-configuracao-base/TD-03`).
-3. Criar `src/config/queue.config.ts` com `registerAs('queue', …)` → `{ connection: { host, port } }`, e incluir `storageConfig` e `queueConfig` no `load` do `ConfigModule.forRoot` em `src/app.module.ts` (per `phase-03-videos/TD-01`, `phase-01-configuracao-base/TD-01`).
+3. Criar `src/config/queue.config.ts` com `registerAs('queue', …)` → `{ connection: { host, port }, prefix }`, e incluir `storageConfig` e `queueConfig` no `load` do `ConfigModule.forRoot` em `src/app.module.ts` (per `phase-03-videos/TD-01`, `phase-01-configuracao-base/TD-01`). Também criar `src/test/setup-queue-env.ts`, que define `process.env.QUEUE_PREFIX = 'bull-test'`, e registrá-lo **apenas** em `setupFiles` do jest de `package.json` (unit + integration, depois de `dotenv/config`). O `test/jest-e2e.json` **não** o recebe, para que o e2e use o prefixo default `bull` e o `video-worker` real consuma (per `phase-03-videos/TD-12` Note).
 4. Instalar as versões exatas de `bullmq@6.7.15` e `@nestjs/bullmq@12.0.2` (dentro do contêiner `nestjs-api`), conforme `library-refs.md` (per `phase-03-videos/TD-01`).
 5. Criar `src/queue/queue.module.ts` com as constantes em `src/queue/queue.constants.ts` (`VIDEO_PROCESSING_QUEUE = 'video-processing'`, `PROCESS_VIDEO_JOB = 'process-video'`, `SWEEP_ABANDONED_UPLOADS_JOB = 'sweep-abandoned-uploads'`):
-   - `BullModule.forRootAsync({ inject: [queueConfig.KEY], useFactory: (cfg) => ({ connection: cfg.connection }) })`;
+   - `BullModule.forRootAsync({ inject: [queueConfig.KEY], useFactory: (cfg) => ({ connection: cfg.connection, prefix: cfg.prefix }) })`;
    - `BullModule.registerQueue({ name: VIDEO_PROCESSING_QUEUE })`;
    - reexporta o `BullModule`, para que quem importar `QueueModule` possa usar `@InjectQueue(VIDEO_PROCESSING_QUEUE)`;
 
@@ -92,9 +93,9 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 
 | Artifact | Layer | Test file |
 |----------|-------|-----------|
-| `envValidationSchema` | Integration: novas chaves (defaults, obrigatórias, `UPLOAD_PART_SIZE_BYTES` mínimo, `S3_FORCE_PATH_STYLE` enum) | `src/config/env.validation.integration-spec.ts` |
+| `envValidationSchema` | Integration: novas chaves (defaults, obrigatórias, `UPLOAD_PART_SIZE_BYTES` mínimo, `S3_FORCE_PATH_STYLE` enum, `QUEUE_PREFIX` default `bull`) | `src/config/env.validation.integration-spec.ts` |
 | `storageConfig` | Unit: fallback `publicEndpoint → endpoint`, `forcePathStyle` string→boolean | `src/config/storage.config.spec.ts` |
-| `QueueModule` | Unit: compilation test com conexão real ao `valkey` | `src/queue/queue.module.spec.ts` |
+| `QueueModule` | Unit: compilation test com conexão real ao `valkey` sob o prefixo de teste `bull-test` | `src/queue/queue.module.spec.ts` |
 
 **Dependencies:** SI-03.1 — o serviço `valkey` e as chaves no `.env` precisam existir.
 
@@ -105,6 +106,7 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 - `UPLOAD_PART_SIZE_BYTES=1048576` é rejeitado no boot (mínimo 5 MiB).
 - Com `S3_PUBLIC_ENDPOINT` ausente, `storageConfig().publicEndpoint` é igual a `S3_ENDPOINT`.
 - Um `Queue` resolvido de `QueueModule` consegue adicionar um job no `valkey` (`docker compose exec valkey valkey-cli KEYS 'bull:video-processing:*'` lista as chaves da fila).
+- Com `QUEUE_PREFIX=bull-test`, os jobs adicionados ficam sob `bull-test:video-processing:*` e não são consumidos pelo `video-worker` do Compose, que usa o prefixo default `bull`.
 
 ---
 
@@ -155,16 +157,16 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 
 **Technical actions:**
 
-1. Criar `src/videos/entities/video.entity.ts` (`@Entity('videos')`) com exatamente os campos, tipos, constraints, relações e índices de `### Data Model → Video`. Inclui o enum `VideoStatus` (`draft`, `processing`, `ready`, `failed`) mapeado para o tipo Postgres `video_status`, e `size_bytes` como `bigint` → `string` (per `phase-03-videos/TD-11` Decision + Note, `phase-03-videos/TD-05`).
+1. Criar `src/videos/entities/video.entity.ts` (`@Entity('videos')`) com exatamente os campos, tipos, constraints, relações e índices de `### Data Model → Video`. Inclui o enum `VideoStatus` (`draft`, `processing`, `ready`, `failed`) mapeado para o tipo Postgres `videos_status_enum` (nome default do TypeORM, `<tabela>_<coluna>_enum`), e `size_bytes` como `bigint` → `string` (per `phase-03-videos/TD-11` Decision + Note, `phase-03-videos/TD-05`).
 2. Gerar a migração `src/database/migrations/{timestamp}-CreateVideos.ts`:
-   - cria o tipo `video_status`, a tabela `videos` e a FK `channel_id → channels.id ON DELETE CASCADE`;
+   - cria o tipo `videos_status_enum`, a tabela `videos` e a FK `channel_id → channels.id ON DELETE CASCADE`;
    - cria os índices unique `public_id`, btree `channel_id` e btree `(status, created_at)`;
    - `down` desfaz tudo na ordem inversa.
 
    Mesmo estilo das migrações existentes.
 3. Criar `src/videos/public-id.util.ts` com `generatePublicId(): string`, que retorna `randomBytes(8).toString('base64url')` (11 caracteres, `node:crypto`) (per `phase-03-videos/TD-09`).
 4. Atualizar `cleanAllTables` em `src/test/create-test-data-source.ts` para apagar `"videos"` antes de `"channels"`, senão a FK quebra a limpeza das suítes existentes.
-5. Estender `src/database/migrations.integration-spec.ts` para incluir a nova migração no `up`/`down`.
+5. Estender `src/database/migrations.integration-spec.ts` para incluir a nova migração no `up`/`down` e acrescentar `videos` a `MANAGED_TABLES`. Assim o `beforeAll` dropa `videos_status_enum` (padrão `<tabela>_%_enum`) deixado pelo `synchronize` do teste de entidade, e a migração não falha com "type already exists".
 
 **Tests:**
 
@@ -178,7 +180,7 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 
 **Acceptance criteria:**
 
-- `npm run migration:run` cria a tabela `videos` e o tipo `video_status`; `npm run migration:revert` os remove.
+- `npm run migration:run` cria a tabela `videos` e o tipo `videos_status_enum`; `npm run migration:revert` os remove.
 - Inserir dois vídeos com o mesmo `public_id` falha por violação de unicidade.
 - Inserir um vídeo sem `status` grava `draft`.
 - Apagar um canal apaga os vídeos dele.
@@ -235,7 +237,7 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 | Artifact | Layer | Test file |
 |----------|-------|-----------|
 | `VideosService` | Unit (repositório, storage e fila mockados). Cobre: `video/*` → `UNSUPPORTED_MEDIA_TYPE`; teto → `UPLOAD_TOO_LARGE`; cálculo de `part_count`; `INVALID_PART_NUMBER`; `INVALID_VIDEO_STATUS` fora de `draft`; `UPLOAD_INCOMPLETE` com parte faltando ou soma divergente; nova tentativa de `public_id` em colisão | `src/videos/videos.service.spec.ts` |
-| `VideosService` | Integration (DB + MinIO + `valkey` reais, `UPLOAD_PART_SIZE_BYTES` reduzido a 5 MiB). Cobre: initiate → envio de 2 partes + cauda geradas em memória → complete grava `processing` e o job `process-{id}` existe na fila; abort apaga a linha e o multipart | `src/videos/videos.service.integration-spec.ts` |
+| `VideosService` | Integration (DB + MinIO + `valkey` reais, fila sob o prefixo de teste `bull-test` de `setup-queue-env.ts` — nenhum job é consumido pelo `video-worker` —, `UPLOAD_PART_SIZE_BYTES` reduzido a 5 MiB). Cobre: initiate → envio de 2 partes + cauda geradas em memória → complete grava `processing` e o job `process-{id}` existe na fila; abort apaga a linha e o multipart | `src/videos/videos.service.integration-spec.ts` |
 | `VideosModule` | Unit: compilation test | `src/videos/videos.module.spec.ts` |
 
 **Dependencies:** SI-03.2 (fila), SI-03.3 (storage), SI-03.4 (entidade).
@@ -325,7 +327,7 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 
 | Artifact | Layer | Test file |
 |----------|-------|-----------|
-| `WorkerModule` | Unit: compilation test (sem controllers, processor registrado) | `src/worker/worker.module.spec.ts` |
+| `WorkerModule` | Unit: compilation test (sem controllers, processor registrado) sob o prefixo de teste `bull-test` de `setup-queue-env.ts`, para que o `Worker` compilado não vire um segundo consumidor da fila do `video-worker` | `src/worker/worker.module.spec.ts` |
 | `VideoProcessor` | Unit: o handler `failed` só grava `PROCESSING_FAILED` na última tentativa e nunca em `UnrecoverableError` já tratado; job de nome desconhecido é rejeitado | `src/worker/video.processor.spec.ts` |
 | `VideoProcessor` | Integration (DB + MinIO + ffmpeg reais, `process(job)` invocado diretamente sem consumir a fila). Cobre: `sample.mp4` → `ready` com metadados e thumbnail; `not-a-video.mp4` → `failed` + `UnrecoverableError`; reentrega para vídeo `ready` não altera a linha | `src/worker/video.processor.integration-spec.ts` |
 
@@ -358,8 +360,8 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 
 | Artifact | Layer | Test file |
 |----------|-------|-----------|
-| `VideosSweepService` | Integration (DB + MinIO + `valkey` com `prefix` de teste reservado). Cobre: rascunho de 25h → multipart abortado e linha apagada; rascunho de 1h mantido; `processing` sem job → job `process-{id}` criado; `processing` com job `failed` residual → removido e recriado; `processing` com job `waiting` → intocado | `src/worker/videos-sweep.service.integration-spec.ts` |
-| `SweepScheduler` | Integration (`valkey` com `prefix` de teste): dois bootstraps resultam em um único scheduler | `src/worker/sweep.scheduler.integration-spec.ts` |
+| `VideosSweepService` | Integration (DB + MinIO + `valkey` sob o prefixo de teste `bull-test` de `setup-queue-env.ts`). Cobre: rascunho de 25h → multipart abortado e linha apagada; rascunho de 1h mantido; `processing` sem job → job `process-{id}` criado; `processing` com job `failed` residual → removido e recriado; `processing` com job `waiting` → intocado | `src/worker/videos-sweep.service.integration-spec.ts` |
+| `SweepScheduler` | Integration (`valkey` sob o prefixo de teste `bull-test` de `setup-queue-env.ts`): dois bootstraps resultam em um único scheduler | `src/worker/sweep.scheduler.integration-spec.ts` |
 
 **Dependencies:** SI-03.7 — o worker, o processor e o `WorkerModule`.
 
@@ -455,6 +457,37 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 
 ---
 
+### SI-03.11 — Atualizar CLAUDE.md (raiz e nestjs-project) com a seção de vídeos
+
+**Description:** Registra na documentação de agentes e desenvolvedores a arquitetura e a operação entregues na fase: módulos, endpoints, fila e worker, storage e variáveis de ambiente. Assim as próximas fases e tarefas partem do estado real.
+
+**Technical actions:**
+
+1. Em `CLAUDE.md` (raiz), na seção `## Architecture (C4 Container Diagram)`, trocar `**Message Queue** (TBD)` por `**Message Queue** (Valkey + BullMQ)`. Também citar o serviço `video-worker` (mesmo código, segundo entrypoint) e o MinIO local como Object Storage (per `phase-03-videos/TD-01`, `phase-03-videos/TD-07`, `phase-03-videos/TD-06`).
+2. Em `nestjs-project/CLAUDE.md`, criar a seção de vídeos com:
+   - os módulos `videos`, `storage`, `queue`, `media` e `worker`, e o papel de cada um;
+   - os endpoints de `/videos`, só do dono;
+   - a fila `video-processing` (jobs `process-video` e `sweep-abandoned-uploads`);
+   - o worker (`video-worker`, `npm run start:worker:dev`, `dist-worker/`).
+3. Em `nestjs-project/CLAUDE.md`, documentar a operação:
+   - serviços `valkey`, `minio` e `video-worker` na lista de Services, com as checagens de readiness;
+   - storage: `S3_ENDPOINT` (interno, `http://minio:9000`, I/O) vs `S3_PUBLIC_ENDPOINT` (visto pelo navegador, só para assinar URLs);
+   - as novas chaves `S3_*`, `UPLOAD_*`, `PLAYBACK_URL_TTL_SECONDS`, `REDIS_*` e `QUEUE_PREFIX`;
+   - `npm test` usa `QUEUE_PREFIX=bull-test`, e o `npm run test:e2e` exige o `video-worker` rodando.
+
+**Tests:** _(empty — Docs)_
+
+**Dependencies:** SI-03.10 — documenta o estado final validado pelo e2e.
+
+**Acceptance criteria:**
+
+- `CLAUDE.md` (raiz) não contém mais `Message Queue** (TBD)` e cita Valkey/BullMQ, `video-worker` e MinIO.
+- `nestjs-project/CLAUDE.md` lista `valkey`, `minio` e `video-worker` com comandos de verificação de readiness.
+- `nestjs-project/CLAUDE.md` explica a diferença entre `S3_ENDPOINT` e `S3_PUBLIC_ENDPOINT` e lista todas as chaves novas de `.env.example`.
+- `nestjs-project/CLAUDE.md` informa que `npm run test:e2e` exige `docker compose up -d video-worker` e que `npm test` isola a fila com `QUEUE_PREFIX`.
+
+---
+
 ## Technical Specifications
 
 ### Data Model
@@ -472,7 +505,7 @@ Table `videos`. Entity `Video` in `src/videos/entities/video.entity.ts`. Column 
 | original_filename | varchar(255) | not null. Declared at initiate; used for the download `content-disposition` (per phase-03-videos/TD-10) |
 | mime_type | varchar(127) | not null. Declared at initiate and must match `video/*` (coarse check, per phase-03-videos/TD-13) |
 | size_bytes | bigint | not null, `> 0` and `≤ UPLOAD_MAX_BYTES` (per phase-03-videos/TD-02). Mapped to `string` in TypeScript (pg `int8`) and converted at the service boundary |
-| status | enum `video_status` (`draft`, `processing`, `ready`, `failed`) | not null, default `draft` (per phase-03-videos/TD-11) |
+| status | enum `videos_status_enum` (`draft`, `processing`, `ready`, `failed`) | not null, default `draft` (per phase-03-videos/TD-11) |
 | storage_key | varchar(255) | not null. `videos/{id}/original` (per phase-03-videos/TD-05) |
 | upload_id | varchar(1024) | nullable. S3 multipart `UploadId`; set at initiate, cleared (`NULL`) after a successful `complete` (per phase-03-videos/TD-02) |
 | part_size_bytes | integer | not null. Server-dictated part size captured at initiate from `UPLOAD_PART_SIZE_BYTES` (per phase-03-videos/TD-02) |
@@ -490,7 +523,7 @@ Table `videos`. Entity `Video` in `src/videos/entities/video.entity.ts`. Column 
 
 **Relations:** `Channel` has many `Video` (one-to-many); `Video.channel` is `@ManyToOne(() => Channel)` with `@JoinColumn({ name: 'channel_id' })`. `Channel` is not given an inverse side in this phase.
 **Indexes:** unique on `public_id`; btree on `channel_id`; btree on `(status, created_at)`, used by the abandoned-upload sweep (per phase-03-videos/TD-11).
-**Migration:** one TypeORM migration in `src/database/migrations/` creates the enum type `video_status` and the `videos` table. It is applied with `npm run migration:run`. `synchronize` stays off. The migration follows the existing `CreateUsersAndChannels` / `CreateAuthTokens` style.
+**Migration:** one TypeORM migration in `src/database/migrations/` creates the enum type `videos_status_enum` (TypeORM default name `<table>_<column>_enum`) and the `videos` table. It is applied with `npm run migration:run`. `synchronize` stays off. The migration follows the existing `CreateUsersAndChannels` / `CreateAuthTokens` style.
 **Status transitions** (per phase-03-videos/TD-11 Decision + Note): `draft → processing` (API `complete`, guarded by `WHERE status = 'draft'`), `processing → ready` and `processing → failed` (worker, guarded by `WHERE status = 'processing'`). `failed` is terminal in Phase 03. Abandoned `draft` rows are deleted by the sweep, not transitioned.
 
 ### API Contracts
@@ -798,6 +831,7 @@ SI-03.1 (root — valkey, minio, ffmpeg, env)
                 └── SI-03.8 — depends on SI-03.7 (varredura roda no processor e no WorkerModule)
 SI-03.4 (root, independent — entidade Video + migração; usa só db/channels existentes)
 SI-03.10 — depends on SI-03.7 + SI-03.8 + SI-03.9 (worker real consumindo, scheduler como sinal de vida, rotas de leitura)
+└── SI-03.11 — depends on SI-03.10 (documenta o estado final validado pelo e2e)
 ```
 
 ---
@@ -814,6 +848,7 @@ SI-03.10 — depends on SI-03.7 + SI-03.8 + SI-03.9 (worker real consumindo, sch
 - [ ] SI-03.8 — Implementar a varredura de uploads abandonados e reenfileiramento
 - [ ] SI-03.9 — Expor leitura do vídeo e URLs de reprodução e download
 - [ ] SI-03.10 — Verificar o fluxo ponta a ponta com o video-worker real
+- [ ] SI-03.11 — Atualizar CLAUDE.md (raiz e nestjs-project) com a seção de vídeos
 
 **Full test suites:**
 
