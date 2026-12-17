@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-16T23:07:58-05:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-17T10:05:22-05:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-17T17:22:42-05:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-16T23:07:58-05:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-16T23:07:58-05:00"
   docs/phases/phase-02-auth/context.md: "2026-12-16T23:07:58-05:00"
@@ -43,18 +43,20 @@ sources_mtime:
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries |
 |-----|--------|-------|-------|--------|----------|-----------|
-| phase-03-videos/TD-01 | phase | Backend | Background Job Queue Technology | decided | A (BullMQ on Redis/Valkey) | — |
-| phase-03-videos/TD-02 | phase | Cross-layer | Resumable Large-File Upload Protocol (≤10GB) | decided | A (S3 multipart, per-part presigned URLs) | — |
-| phase-03-videos/TD-03 | phase | Cross-layer | Upload-Completion Signal and Processing Trigger | decided | A (Client-driven `complete` endpoint) | — |
-| phase-03-videos/TD-04 | phase | Backend | Object-Storage Endpoints (Internal vs Public) and Env-Key | decided | A (Two endpoints/two S3 clients; + REDIS_* env keys) | — |
-| phase-03-videos/TD-05 | phase | Backend | Bucket and Object-Key Layout and Access Policy | decided | A (Single private bucket, per-video UUID prefix) | — |
+| phase-03-videos/TD-01 | phase | Backend | Background Job Queue Technology | decided | A (BullMQ on Redis/Valkey) | bullmq, @nestjs/bullmq |
+| phase-03-videos/TD-02 | phase | Cross-layer | Resumable Large-File Upload Protocol (≤10GB, bytes never…) | decided | A (S3 multipart upload, per-part presigned URLs) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
+| phase-03-videos/TD-03 | phase | Cross-layer | Upload-Completion Signal and Processing Trigger | decided | A (client-driven `complete` endpoint) | — |
+| phase-03-videos/TD-04 | phase | Backend | Object-Storage Endpoints (Internal vs Public) and Env-Key… | decided | A (two endpoints, two S3 clients; `REDIS_*` added to env contract) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
+| phase-03-videos/TD-05 | phase | Backend | Bucket and Object-Key Layout and Access Policy | decided | A (single private bucket, per-video prefix by internal UUID) | — |
 | phase-03-videos/TD-06 | phase | Repo-wide | Local MinIO Image Source and Pin | decided | A (Chainguard image pinned by digest) | — |
-| phase-03-videos/TD-07 | phase | Backend | Video Worker Runtime Topology and FFmpeg-Capable Image | decided | A (Same codebase/image, second entrypoint + Compose service) | — |
-| phase-03-videos/TD-08 | phase | Backend | Media Probing and Thumbnail Extraction: Invocation Strategy | decided | A (Direct child_process ffprobe/ffmpeg via internal presigned URL) | — |
-| phase-03-videos/TD-09 | phase | Cross-layer | Unique Public Video Identifier (URL Strategy) | decided | A (Random 64-bit base64url 11-char ID, node:crypto) | — |
-| phase-03-videos/TD-10 | phase | Cross-layer | Streaming and Download Delivery | decided | A (Presigned GetObject: HTTP Range playback, content-disposition download) | — |
-| phase-03-videos/TD-11 | phase | Backend | Video Status Lifecycle, Retry Policy and Abandoned Uploads | decided | A (Linear status enum: draft → processing → ready \| failed) | — |
-| phase-03-videos/TD-12 | phase | Backend | Test Strategy for Storage, Queue and Worker | decided | A (Real Compose services at integration/e2e, mocks at unit; with adjustment) | — |
+| phase-03-videos/TD-07 | phase | Backend | Video Worker Runtime Topology and FFmpeg-Capable Image | decided | A (same codebase/image, second entrypoint + Compose service) | — |
+| phase-03-videos/TD-08 | phase | Backend | Media Probing and Thumbnail Extraction: Invocation Strategy | decided | A (direct `child_process` ffprobe/ffmpeg via internal presigned URL) | — |
+| phase-03-videos/TD-09 | phase | Cross-layer | Unique Public Video Identifier (URL Strategy) | decided | A (random 64-bit base64url 11-char ID via `node:crypto`) | — |
+| phase-03-videos/TD-10 | phase | Cross-layer | Streaming and Download Delivery | decided | A (presigned GetObject: Range playback, download via content-disposition) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
+| phase-03-videos/TD-11 | phase | Backend | Video Status Lifecycle, Retry Policy and Abandoned Uploads | decided | A (linear `status` enum: draft → processing → ready \| failed) | — |
+| phase-03-videos/TD-12 | phase | Backend | Test Strategy for Storage, Queue and Worker | decided | A (real Compose services at integration/e2e, mocks at unit), with an adjustment | — |
+| phase-03-videos/TD-13 | phase | Backend | Accepted Video Input Policy (Containers and Codecs) | decided | B (worker-side ffprobe allowlist + coarse `video/*` check at initiate) | — |
+| phase-03-videos/TD-14 | phase | Backend | S3 Client Library for API and Worker | decided | A (AWS SDK v3: client-s3 + s3-request-presigner) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
 
 _Source files:_
 
@@ -64,11 +66,11 @@ _Source files:_
 
 | Capability (from project-plan.md) | Covered by |
 |-----------------------------------|------------|
-| Serviço de armazenamento de arquivos (vídeos e thumbnails) | phase-03-videos/TD-04, phase-03-videos/TD-05, phase-03-videos/TD-06, phase-03-videos/TD-12 |
+| Serviço de armazenamento de arquivos (vídeos e thumbnails) | phase-03-videos/TD-04, phase-03-videos/TD-05, phase-03-videos/TD-06, phase-03-videos/TD-12, phase-03-videos/TD-14 |
 | Serviço de processamento em segundo plano (filas) | phase-03-videos/TD-01, phase-03-videos/TD-07, phase-03-videos/TD-12 |
-| Upload de vídeos com suporte a arquivos de até 10GB sem impacto na performance | phase-03-videos/TD-02, phase-03-videos/TD-03, phase-03-videos/TD-11, phase-03-videos/TD-12 |
+| Upload de vídeos com suporte a arquivos de até 10GB sem impacto na performance | phase-03-videos/TD-02, phase-03-videos/TD-03, phase-03-videos/TD-11, phase-03-videos/TD-12, phase-03-videos/TD-13 |
 | Pré-cadastro automático do vídeo como rascunho ao iniciar o upload | phase-03-videos/TD-11 |
-| Processamento automático do vídeo após upload (extração de duração e metadados) | phase-03-videos/TD-03, phase-03-videos/TD-07, phase-03-videos/TD-08, phase-03-videos/TD-11, phase-03-videos/TD-12 |
+| Processamento automático do vídeo após upload (extração de duração e metadados) | phase-03-videos/TD-03, phase-03-videos/TD-07, phase-03-videos/TD-08, phase-03-videos/TD-11, phase-03-videos/TD-12, phase-03-videos/TD-13 |
 | Geração automática de thumbnail a partir de um frame do vídeo | phase-03-videos/TD-05, phase-03-videos/TD-07, phase-03-videos/TD-08, phase-03-videos/TD-12 |
 | URL única por vídeo, sem conflito com outros vídeos | phase-03-videos/TD-09 |
 | Reprodução via streaming (sem necessidade de download completo) | phase-03-videos/TD-10 |
@@ -81,7 +83,7 @@ _Source files:_
 **Recommendation:** The volume (one job per upload plus one periodic sweep) does not justify a new stateful service, and Postgres 17 is already in Compose and in the production plan. B keeps the official `@nestjs/bullmq` integration (`@Processor`/`WorkerHost`, DI, `registerQueue`) and every reliability primitive this phase needs (`attempts` + exponential `backoff`, `UnrecoverableError`, idempotent `jobId`, stalled-job recovery, job schedulers). It also leaves a no-code-change exit to Redis (Option A) if load ever requires it. What is lost: maturity. The Postgres backend is under six months old. **Option C (pg-boss) is close to equivalent** in capability and is the conservative pick if the team does not want to depend on a backend this new. Then the cost is a small custom Nest provider instead of an official module. A and D add a service for no benefit at this scale. If B is chosen, pin an exact `bullmq` minor and run `runMigrations()` explicitly (not `migrate: true` at runtime) so schema changes are deliberate.
 **Decision:** A (BullMQ on Redis/Valkey)
 **Note:** Decision deliberately diverged from the Recommendation (B). The challenge statement requires real object-storage, queue and worker services running in Compose ("Não ter fila, worker e storage reais subindo no Compose" is an automatic fail). A dedicated queue service makes that explicit, and BullMQ's PostgreSQL backend is under six months old. Use `valkey/valkey` (BSD license) started with `maxmemory-policy noeviction`, as BullMQ requires. The queue env keys are added to the TD-04 contract.
-**Libraries:** —
+**Libraries:** bullmq, @nestjs/bullmq
 
 ### phase-03-videos/TD-02
 
@@ -93,11 +95,13 @@ _Source files:_
 - **Completion:** see TD-03. The server builds the part list from `ListParts` and does not trust the client's list. It rejects the upload if the summed size differs from the declared size or exceeds the ceiling.
 - **Abort:** an explicit endpoint calls `AbortMultipartUpload`. Abandoned uploads are covered by TD-11 (app sweep), an S3 lifecycle rule `AbortIncompleteMultipartUpload` (`DaysAfterInitiation: 1`) in production, and MinIO's built-in stale-upload sweep (`MINIO_API_STALE_UPLOADS_EXPIRY`, default 24h) locally.
 - **Frontend side:** a part-upload loop (hand-written or an off-the-shelf S3-multipart uploader) talking to storage directly, while initiate/sign/list/complete/abort go through BFF Route Handlers.
-**Libraries:** —
+**Decision:** A (S3 multipart upload with per-part presigned URLs)
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
 
 ### phase-03-videos/TD-03
 
 **Recommendation:** With multipart, the completion call is a mandatory step that the API owns. Making it also the processing trigger needs no new infrastructure, works the same on MinIO and S3, and gives synchronous validation feedback. The failure windows (client gone before `complete`, crash between commit and enqueue) are closed by the idempotent `jobId` and the periodic sweep in TD-11, not by a second eventing system. B only adds value when the API is not the one completing uploads, which is not the case here.
+**Decision:** A (Client-driven `complete` endpoint)
 **Libraries:** —
 
 ### phase-03-videos/TD-04
@@ -121,11 +125,13 @@ _Source files:_
 | `REDIS_PORT` | `port`, default `6379` | `6379` | Queue (TD-01 A). |
 
 The queue keys follow the decided TD-01 Option A: `REDIS_HOST` / `REDIS_PORT` are validated by Joi, registered in a namespaced queue config, and listed in `.env.example`. The `valkey` Compose service (`valkey/valkey`, BSD) runs with `--maxmemory-policy noeviction`, and API and worker reach it by service name. The `minio` Compose service gets `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` interpolated from the same `.env`, publishes `9000` (the S3 API the browser hits in dev), and uses a named volume.
-**Libraries:** —
+**Decision:** A (Two endpoints, two S3 clients: internal for I/O, public for presigning only), with the TD-01 queue keys (`REDIS_*`) added to the env-key contract
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
 
 ### phase-03-videos/TD-05
 
 **Recommendation:** Phase 03 only has to store and serve, and A does that with one policy and no public surface, which the unlisted/draft semantics of later phases depend on. Thumbnail caching for listing grids is a Phase 07 concern. If it becomes material, B or C can be added then without moving originals. **B and C are roughly equivalent to each other**; the trade-off against A is caching vs exposure. Bucket creation: dev/test bootstrap creates the bucket idempotently (e.g., on API start when `NODE_ENV !== 'production'`). In production, infrastructure provisions it together with the CORS rule (TD-02) and the `AbortIncompleteMultipartUpload` lifecycle rule.
+**Decision:** A (Single private bucket, per-video prefix keyed by the internal UUID)
 **Libraries:** —
 
 ### phase-03-videos/TD-06
@@ -138,22 +144,26 @@ The queue keys follow the decided TD-01 Option A: `REDIS_HOST` / `REDIS_PORT` ar
 ### phase-03-videos/TD-07
 
 **Recommendation:** It matches the diagram's separate container while reusing the domain code the worker must agree with (entity, status transitions, storage keys). It also keeps one DoD pipeline. Installing Debian's `ffmpeg` package in the shared dev image is what makes TD-12's "run it for real" tests possible inside the existing `nestjs-api` container. Splitting production images into multi-stage targets is a Phase 07 deploy concern. BullMQ's in-API sandboxed processors (child processes) were not considered: they keep FFmpeg in the API container, against the diagram.
+**Decision:** A (Same codebase and image, second entrypoint and Compose service)
 **Libraries:** —
 
 ### phase-03-videos/TD-08
 
 **Recommendation:** The phase needs two well-defined commands. A maintained wrapper adds nothing, and the most common one (B) is deprecated and archived. Reading over HTTP Range avoids moving 10GB per job. C is the fallback if HTTP input proves flaky for some containers, and it only changes the input argument, not the design. The thumbnail frame time (e.g., `min(1s, duration/2)`, or a percentage of duration) is an implementation detail for planning.
+**Decision:** A (Direct `child_process` of `ffprobe`/`ffmpeg`, reading from an internal presigned URL)
 **Libraries:** —
 
 ### phase-03-videos/TD-09
 
 **Recommendation:** It is the only option that is short, immutable, available at draft creation and unguessable, which the unlisted feature later depends on. `nanoid` would give the same result with a dependency. Note that `nanoid@6` declares `engines: ^22 || ^24 || >=26` and excludes the container's Node 25.6, so `node:crypto` is the simpler fit. On collision: the insert fails on the unique index, a new ID is generated, and the insert retries. After N failures the request returns a domain error. No pre-check `SELECT`.
+**Decision:** A (Random short ID: 64-bit random, base64url, 11 chars, generated with `node:crypto`)
 **Libraries:** —
 
 ### phase-03-videos/TD-10
 
 **Recommendation:** HTTP Range plus `206` from object storage meets "reprodução via streaming sem necessidade de download completo" for browser-playable files, with no new processing and no bytes through NestJS or Next.js. Download is the same primitive with a signed header override. **HLS is not necessary for this phase's bullets**: adopt it only if a later requirement asks for adaptive bitrate or codec normalization. Who may request a URL (owner vs public vs unlisted) is governed by the visibility rules of Phases 04/05. This phase defines the mechanism and limits issuance to videos whose processing is `ready`.
-**Libraries:** —
+**Decision:** A (Presigned `GetObject` URLs: progressive playback via HTTP Range, download via `response-content-disposition`)
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
 
 ### phase-03-videos/TD-11
 
@@ -179,6 +189,20 @@ The queue keys follow the decided TD-01 Option A: `REDIS_HOST` / `REDIS_PORT` ar
 **Decision:** A (Real Compose services at integration/e2e, mocks only at the unit layer), with an adjustment
 **Note:** Adjusted from the Recommendation. The e2e suite exercises the **real `video-worker` Compose service** (current code via bind-mount volume + watch mode), not an in-process `WorkerModule`. This avoids two consumers competing for the same queue/database, and meets "fila, worker e storage exercitados pelos testes". Integration tests of the processor either invoke it directly (without consuming the queue) or use a queue prefix reserved for tests.
 **Libraries:** —
+
+### phase-03-videos/TD-13
+
+**Recommendation:** It is the only option that makes `ready` mean "plays in a browser" using data the worker already reads, with no new dependency and no extra I/O. That keeps TD-10's playback-by-original design honest instead of documenting a silent failure. **C is the minimal option that still meets the bullets literally**: pick it if the team accepts "ready but may not play" as a known limitation. A is only a UX pre-filter, and B already includes it in coarse form. D solves a problem no bullet raises, and it costs a full read and rewrite per upload. The exact allowlist values and the MP4/MOV brand check are details for planning.
+**Decision:** B (Worker-side `ffprobe` allowlist + coarse `video/*` check at initiate)
+**Note:** The plan defines container detection in a simple, testable way: ffprobe groups mp4/mov and matroska/webm under one `format_name`, so tell them apart via `major_brand` (MP4) and `doctype` (WebM). The allowlist is a single typed constant. Rejection only after the full upload is accepted, because the `video/*` filter at initiate already blocks the obvious cases.
+**Libraries:** —
+
+### phase-03-videos/TD-14
+
+**Recommendation:** It is the only option where every operation TD-02, TD-04 and TD-10 need is a public, typed, documented API. It targets production S3 first-party and runs against MinIO through `endpoint` + `forcePathStyle`. B is a workable choice only for the simple parts (presigned GET), and its multipart primitives are internal. C rebuilds an SDK by hand. For planning: pin both packages to the same exact version, set the two checksum options to `WHEN_REQUIRED`, and keep presigning on the public-endpoint client and I/O on the internal one (TD-04).
+**Decision:** A (AWS SDK v3: `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`)
+**Note:** Set the SDK's automatic checksums to `WHEN_REQUIRED` (`requestChecksumCalculation` / `responseChecksumValidation`) for browser-uploaded parts and MinIO compatibility (aws-sdk-js-v3 issue #6810), covered by an integration test against the real MinIO.
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
 
 ## Inherited Decisions Detail
 
@@ -292,6 +316,7 @@ The queue keys follow the decided TD-01 Option A: `REDIS_HOST` / `REDIS_PORT` ar
 ### openapi-docs-nestjs/TD-01
 
 **Recommendation:** é a única opção que preserva as decisões anteriores (`class-validator` em TD-06 de phase-02-auth) sem re-platform; o CLI plugin com `classValidatorShim: true` aproveita os decoradores `class-validator` existentes para inferir schemas, mantendo o boilerplate baixo. Nestia tem mérito técnico real mas o custo de migração do stack de validação inviabiliza-a sem uma decisão upstream de supersede de TD-06. Manual authoring é descartado.
+**Decision:** A (@nestjs/swagger + CLI plugin)
 **Libraries:** @nestjs/swagger
 **Revisions:**
 
@@ -300,21 +325,23 @@ The queue keys follow the decided TD-01 Option A: `REDIS_HOST` / `REDIS_PORT` ar
 ### openapi-docs-nestjs/TD-02
 
 **Recommendation:** o custo marginal sobre Option A é apenas um npm script (~15 linhas) e o benefício é uma fundação correta para futura integração FE (codegen offline) sem perder a UI interativa que dev/QA usam. Option B sozinho pune a experiência de desenvolvimento em dev/local; Option A sozinho compromete o pipeline de codegen futuro. Combinar é dominante.
+**Decision:** C (Runtime UI + openapi.json exportado)
 **Libraries:** —
 
 ### openapi-docs-nestjs/TD-03
 
 **Recommendation:** alinha com a postura defensiva já estabelecida em phase 02 e não compromete consumidores legítimos (o `openapi.json` commitado em TD-02 cumpre o papel de "spec consultável fora da UI"). Re-abrir como Option A ou C é trivial no futuro se um caso de uso de API pública aparecer.
+**Decision:** B (Apenas em dev/staging via env flag)
 **Libraries:** —
 
 ## Inherited Conventions
 
 - Backend config uses `@nestjs/config` with namespaced `registerAs(name, () => ({...}))` factories — one file per domain in `src/config/`. _(from phase 01)_
-- Env variables are validated by a Joi schema in `src/config/env.validation.ts`, passed to `ConfigModule.forRoot({ validationSchema, validationOptions:... _(from phase 01)_
+- Env variables are validated by a Joi schema in `src/config/env.validation.ts`, passed to `ConfigModule.forRoot({ validationSchema, validationOptions: { allowUnknown: true... _(from phase 01)_
 - Config is injected into modules via `ConfigType<typeof xxxConfig>` and `@Inject(xxxConfig.KEY)`; the same factory is importable as a plain function... _(from phase 01)_
 - `data-source.ts` loads `.env` via `import 'dotenv/config'` at the top, then imports `databaseConfig` and calls it as a plain function. _(from phase 01)_
-- Database connection parameters (host, port, etc.) are sourced from a single `databaseConfig` factory — never duplicated between `AppModule` and... _(from phase 01)_
-- `TypeOrmModule.forRootAsync` is used (not `forRoot`), with `imports: [ConfigModule]`, `inject: [databaseConfig.KEY]`, `useFactory` returning... _(from phase 01)_
+- Database connection parameters (host, port, etc.) are sourced from a single `databaseConfig` factory — never duplicated between `AppModule` and `data-source.ts`. _(from phase 01)_
+- `TypeOrmModule.forRootAsync` is used (not `forRoot`), with `imports: [ConfigModule]`, `inject: [databaseConfig.KEY]`, `useFactory` returning options... _(from phase 01)_
 
 ## Inherited Deferred Capabilities
 
