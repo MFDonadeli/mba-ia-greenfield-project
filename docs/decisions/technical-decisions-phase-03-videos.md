@@ -3,7 +3,7 @@ scope_type: phase
 related_phases: [3]
 status: decided
 date: 2026-12-17
-scope_description: "Upload and background processing of videos: queue technology, direct-to-storage resumable upload of up to 10GB, upload-completion signalling, object-storage endpoints/env contract/bucket layout/local image, video worker topology and FFmpeg invocation, unique public video identifier, streaming/download delivery, video status lifecycle, and the test strategy for the new infrastructure."
+scope_description: "Upload and background processing of videos: queue technology, direct-to-storage resumable upload of up to 10GB, upload-completion signalling, object-storage endpoints/env contract/bucket layout/local image, video worker topology and FFmpeg invocation, unique public video identifier, streaming/download delivery, video status lifecycle, the test strategy for the new infrastructure, the accepted video input policy, and the S3 client library."
 ---
 
 # Technical Decisions — Phase 03: Upload e Processamento de Vídeos
@@ -61,6 +61,8 @@ New since the plan was written: **BullMQ 6.0.0 (2026-07-30) added a PostgreSQL b
 
 **Note:** Decision deliberately diverged from the Recommendation (B). The challenge statement requires real object-storage, queue and worker services running in Compose ("Não ter fila, worker e storage reais subindo no Compose" is an automatic fail). A dedicated queue service makes that explicit, and BullMQ's PostgreSQL backend is under six months old. Use `valkey/valkey` (BSD license) started with `maxmemory-policy noeviction`, as BullMQ requires. The queue env keys are added to the TD-04 contract.
 
+**Libraries:** bullmq, @nestjs/bullmq
+
 ---
 
 ## TD-02: Resumable Large-File Upload Protocol (≤10GB, bytes never through the API)
@@ -98,6 +100,8 @@ New since the plan was written: **BullMQ 6.0.0 (2026-07-30) added a PostgreSQL b
 - **Frontend side:** a part-upload loop (hand-written or an off-the-shelf S3-multipart uploader) talking to storage directly, while initiate/sign/list/complete/abort go through BFF Route Handlers.
 
 **Decision:** A (S3 multipart upload with per-part presigned URLs)
+
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
 
 ---
 
@@ -173,6 +177,8 @@ New since the plan was written: **BullMQ 6.0.0 (2026-07-30) added a PostgreSQL b
 The queue keys follow the decided TD-01 Option A: `REDIS_HOST` / `REDIS_PORT` are validated by Joi, registered in a namespaced queue config, and listed in `.env.example`. The `valkey` Compose service (`valkey/valkey`, BSD) runs with `--maxmemory-policy noeviction`, and API and worker reach it by service name. The `minio` Compose service gets `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` interpolated from the same `.env`, publishes `9000` (the S3 API the browser hits in dev), and uses a named volume.
 
 **Decision:** A (Two endpoints, two S3 clients: internal for I/O, public for presigning only), with the TD-01 queue keys (`REDIS_*`) added to the env-key contract
+
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
 
 ---
 
@@ -375,6 +381,8 @@ The Compose file must pin something reproducible.
 
 **Decision:** A (Presigned `GetObject` URLs: progressive playback via HTTP Range, download via `response-content-disposition`)
 
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
+
 ---
 
 ## TD-11: Video Status Lifecycle, Retry Policy and Abandoned Uploads
@@ -451,6 +459,79 @@ The Compose file must pin something reproducible.
 
 ---
 
+## TD-13: Accepted Video Input Policy (Containers and Codecs)
+
+**Scope:** Backend
+
+**Capability:** Transversal — covers: "Upload de vídeos com suporte a arquivos de até 10GB sem impacto na performance", "Processamento automático do vídeo após upload (extração de duração e metadados)"
+
+**Context:** No Phase 03 bullet asks for transcoding or codec normalization, and TD-10 already plays the original file over HTTP Range, recording that this works "for browser-playable files". TD-11 only fails inputs FFmpeg cannot parse or that have no video stream. So a file FFmpeg reads but browsers cannot play would reach `ready` and then not stream. Per MDN, MP4 and WebM are the containers all browsers support, and MP4 + H.264 + AAC is the "broadly-supported combination". VP8/VP9 are supported in all major browsers and AV1 almost everywhere. HEVC/H.265 support is partial and platform-dependent. QuickTime/MOV plays only in some browsers, and Matroska/MKV is not a documented browser container. The decision is what the system accepts, where it checks, and what the user sees when an input is out of policy. Depends on TD-02 (initiate), TD-08 (ffprobe in the worker) and TD-11 (`failed` + `UnrecoverableError`).
+
+**Options:**
+
+### Option A: Declared content-type/extension allowlist at initiate only
+- `initiate` (TD-02) requires a declared `contentType` and filename, and rejects anything outside an allowlist (e.g., `video/mp4`, `video/webm`) with a domain error. The worker keeps TD-11's current behavior: it fails only unparseable inputs or inputs with no video stream.
+- **Pros:** Immediate feedback before any byte is uploaded. Trivial to implement and test (DTO validation). No worker change.
+- **Cons:** The client declares the type, so the check is not trustworthy: a renamed file or a mislabeled type passes. It checks the container label, not the codec, so an MP4 with HEVC passes and then does not play. Users get "ready but unplayable" videos for exactly the cases that matter.
+
+### Option B: Worker-side `ffprobe` allowlist of container + codecs, with a coarse `video/*` check at initiate
+- `initiate` accepts any declared `video/*` type (cheap UX filter only). After `ffprobe` (TD-08), the worker checks the real container and codecs against an allowlist: MP4 or WebM container, video H.264 / VP8 / VP9 / AV1, audio AAC / MP3 / Opus / Vorbis or no audio. An out-of-policy input throws `UnrecoverableError` and ends `failed` with a stored reason (e.g., `unsupported_format`, TD-11), with no retries.
+- **Pros:** The check uses the actual stream data, not a client label, so `ready` really means "plays in a browser". Reuses the ffprobe call the worker already makes, so there is no extra I/O or new dependency. The allowlist is one typed constant that is easy to unit-test, plus a fixture integration test (a non-allowlisted file, TD-12).
+- **Cons:** The user only learns about an unsupported file after the whole upload (up to 10GB). Telling MP4 from MOV needs the brand tag, because ffprobe's `format_name` (`mov,mp4,m4a,3gp,3g2,mj2`) is shared. The allowlist needs maintenance if browser support changes (e.g., HEVC).
+
+### Option C: Accept any input FFmpeg can parse and document the limitation
+- No new check. Anything with a parseable video stream reaches `ready`. Non-browser-playable files are a documented known limitation, as TD-10 already records.
+- **Pros:** Zero extra work. Meets the bullets literally: upload, processing, duration and metadata, and thumbnail all work for every parseable file.
+- **Cons:** "Streaming funcionando" fails silently for HEVC, MKV, AVI and similar files: they show as `ready` and the player errors. The failure surfaces at playback in later phases instead of at processing time.
+
+### Option D: Light remux to a browser container (`-c copy -movflags +faststart`)
+- For compatible codecs inside an unsupported container (e.g., H.264 in MKV) or an MP4 without faststart, the worker remuxes into MP4 without re-encoding and stores the result as the playback object.
+- **Pros:** More uploads become playable without transcoding cost. Faststart puts the `moov` index first, so playback starts faster.
+- **Cons:** Remuxing reads and rewrites the whole file (up to 10GB) through the worker, against TD-08's "no full download" design. It doubles storage or needs an extra object and key (TD-05). It still does not help incompatible codecs (HEVC needs a transcode). It adds a processing step that no bullet asks for.
+
+**Recommendation:** **Option B (worker-side `ffprobe` allowlist + coarse `video/*` check at initiate)**. It is the only option that makes `ready` mean "plays in a browser" using data the worker already reads, with no new dependency and no extra I/O. That keeps TD-10's playback-by-original design honest instead of documenting a silent failure. **C is the minimal option that still meets the bullets literally**: pick it if the team accepts "ready but may not play" as a known limitation. A is only a UX pre-filter, and B already includes it in coarse form. D solves a problem no bullet raises, and it costs a full read and rewrite per upload. The exact allowlist values and the MP4/MOV brand check are details for planning.
+
+**Decision:** B (Worker-side `ffprobe` allowlist + coarse `video/*` check at initiate)
+
+**Note:** The plan defines container detection in a simple, testable way: ffprobe groups mp4/mov and matroska/webm under one `format_name`, so tell them apart via `major_brand` (MP4) and `doctype` (WebM). The allowlist is a single typed constant. Rejection only after the full upload is accepted, because the `video/*` filter at initiate already blocks the obvious cases.
+
+---
+
+## TD-14: S3 Client Library for API and Worker
+
+**Scope:** Backend
+
+**Capability:** Serviço de armazenamento de arquivos (vídeos e thumbnails)
+
+**Context:** TD-02, TD-04 and TD-10 need a client that runs against MinIO locally (custom `endpoint` + path-style) and AWS S3 in production with the same code. It must cover `CreateMultipartUpload`, `ListParts` (paged), `CompleteMultipartUpload` and `AbortMultipartUpload` on the server, plus presigned `UploadPart` and presigned `GetObject` with `response-content-disposition`. TD-04 also requires two client instances (internal and public endpoint), because SigV4 signs the Host header. The worker uses the same library for the internal presigned `GetObject` (TD-08) and for `PutObject` of the thumbnail. Current npm state (checked 2026-12-17): `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner` 3.1193.0 (`engines: node >=20`, Apache-2.0, published daily). `minio` 8.0.7 (Feb 2026; `node ^16 || ^18 || >=20`; repo `minio/minio-js` still active even though the MinIO server repo is archived). `aws4fetch` 1.0.20 (Aug 2024).
+
+**Options:**
+
+### Option A: AWS SDK for JavaScript v3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`)
+- An `S3Client` built from `registerAs` config with `endpoint`, `region`, `forcePathStyle` and credentials (TD-04), one instance per endpoint. Commands: `CreateMultipartUploadCommand`, `paginateListParts` (pages via `PartNumberMarker` → `NextPartNumberMarker`), `CompleteMultipartUploadCommand`, `AbortMultipartUploadCommand`, `PutObjectCommand`. Presigning: `getSignedUrl(client, new UploadPartCommand({ UploadId, PartNumber, ... }), { expiresIn })` and `getSignedUrl(client, new GetObjectCommand({ ..., ResponseContentDisposition }), { expiresIn })`.
+- **Pros:** The official AWS client, so production S3 behavior is first-party. Every operation this phase needs is a typed public command, including a built-in `ListParts` paginator. `endpoint` + `forcePathStyle` are documented for S3-compatible services. Modular packages. Very active maintenance. Works the same in API and worker. `aws-sdk-client-mock` exists for unit tests if needed (TD-12 keeps real services at integration).
+- **Cons:** Larger dependency tree (Smithy runtime). Since the flexible-checksums change, the default `requestChecksumCalculation: WHEN_SUPPORTED` adds CRC32 checksum parameters to requests. For browser-uploaded presigned parts and for S3-compatible servers, the plan should set `requestChecksumCalculation` / `responseChecksumValidation` to `WHEN_REQUIRED` (aws-sdk-js-v3 issue #6810) and cover it with a MinIO integration test.
+
+### Option B: MinIO JavaScript client (`minio` 8.x)
+- `new Client({ endPoint, port, useSSL, accessKey, secretKey, pathStyle })`. `presignedGetObject(bucket, key, expiry, { 'response-content-disposition': ... })` covers TD-10. `presignedUrl('PUT', bucket, key, expiry, { uploadId, partNumber })` can presign a part through generic query parameters.
+- **Pros:** Small, single-package client with a simple API. Native fit for MinIO locally, and it also speaks to AWS S3. `presignedGetObject` supports `response-content-disposition` directly.
+- **Cons:** The low-level multipart calls this design depends on are **not public API**: `initiateNewMultipartUpload` is marked `@internal` and `listParts` is `protected`, because the library hides multipart behind `putObject`. Server-driven multipart (TD-02) would rely on internals or subclassing. Presigning `UploadPart` through generic `reqParams` is undocumented for that purpose. The vendor's server is archived (TD-06 risk flag), so the client's long-term direction is less certain than AWS's, even though the repo is still active.
+
+### Option C: Raw SigV4 signing over `fetch` (`aws4fetch`)
+- `AwsClient` signs `fetch` requests and can produce presigned URLs (`signQuery`). The app builds each S3 REST call itself (`POST ?uploads`, `GET ?uploadId=` for ListParts with XML parsing, `POST ?uploadId=` with the CompleteMultipartUpload XML body, `DELETE ?uploadId=`).
+- **Pros:** Tiny, with no dependency tree. Full control over every request.
+- **Cons:** We own S3 REST details: XML request bodies and parsing, `ListParts` pagination, error mapping, and response-header overrides. It has no typed commands. It is less maintained (last release 2024) and aimed at edge runtimes rather than Node services. Much more custom code to test for no benefit at this scale.
+
+**Recommendation:** **Option A (AWS SDK v3: `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`)**. It is the only option where every operation TD-02, TD-04 and TD-10 need is a public, typed, documented API. It targets production S3 first-party and runs against MinIO through `endpoint` + `forcePathStyle`. B is a workable choice only for the simple parts (presigned GET), and its multipart primitives are internal. C rebuilds an SDK by hand. For planning: pin both packages to the same exact version, set the two checksum options to `WHEN_REQUIRED`, and keep presigning on the public-endpoint client and I/O on the internal one (TD-04).
+
+**Decision:** A (AWS SDK v3: `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`)
+
+**Note:** Set the SDK's automatic checksums to `WHEN_REQUIRED` (`requestChecksumCalculation` / `responseChecksumValidation`) for browser-uploaded parts and MinIO compatibility (aws-sdk-js-v3 issue #6810), covered by an integration test against the real MinIO.
+
+**Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
+
+---
+
 ## Decisions Summary
 
 | ID | Scope | Decision | Recommendation | Choice |
@@ -467,6 +548,8 @@ The Compose file must pin something reproducible.
 | TD-10 | Cross-layer | Streaming and download delivery | **A** — presigned GET: Range/206 progressive playback + `response-content-disposition` download; HLS not required | A (Presigned GET: Range playback + `Content-Disposition` download) |
 | TD-11 | Backend | Video status lifecycle, retry policy, abandoned uploads | **B** — orthogonal `status` (draft) + `processingStatus`; 3 attempts exp. backoff, `UnrecoverableError`, 24h sweep | A (Single `status` enum: `draft → processing → ready \| failed`) |
 | TD-12 | Backend | Test strategy for storage, queue and worker | **A** — real Compose services at integration/e2e, unit mocks only, tiny committed fixtures, in-process worker in e2e | A (Real Compose services; e2e uses the real `video-worker` service) |
+| TD-13 | Backend | Accepted video input policy (containers and codecs) | **B** — worker-side `ffprobe` allowlist (MP4/WebM; H.264/VP8/VP9/AV1; AAC/MP3/Opus/Vorbis) → `failed` via `UnrecoverableError`, plus coarse `video/*` check at initiate; C (accept all, document) is the minimal literal alternative | B (Worker-side `ffprobe` allowlist + coarse `video/*` check at initiate) |
+| TD-14 | Backend | S3 client library for API and worker | **A** — AWS SDK v3 (`@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`), checksums `WHEN_REQUIRED`; `minio` multipart primitives are internal | A (AWS SDK v3: `@aws-sdk/client-s3` + `@aws-sdk/s3-request-presigner`) |
 
 ---
 
@@ -492,3 +575,7 @@ The Compose file must pin something reproducible.
 - `fluent-ffmpeg` deprecation: https://www.npmjs.com/package/fluent-ffmpeg (npm `deprecated` field: "Package no longer supported")
 - Debian `ffmpeg` versions (trixie 7.1.x): https://sources.debian.org/src/ffmpeg/
 - Docker Hub tags for `redis`, `valkey/valkey`, `rabbitmq` (current 8.x / 9.x / 4.x lines)
+- AWS SDK v3 `forcePathStyle`/custom endpoint, `getSignedUrl`, `paginateListParts`, flexible-checksum config (`requestChecksumCalculation` / `responseChecksumValidation`): https://github.com/aws/aws-sdk-js-v3 (via context7) · https://github.com/aws/aws-sdk-js-v3/issues/6810
+- MinIO JS client 8.x (`presignedUrl`, `presignedGetObject` response overrides, `initiateNewMultipartUpload` `@internal`, `listParts` `protected`): https://github.com/minio/minio-js (via context7)
+- npm registry metadata for `@aws-sdk/client-s3`, `@aws-sdk/s3-request-presigner` (3.1193.0), `minio` (8.0.7), `aws4fetch` (1.0.20); GitHub API repo status for `minio/minio-js`, `aws/aws-sdk-js-v3`, `mhart/aws4fetch` (consulted 2026-12-17)
+- MDN media container and video codec guides (browser support for MP4/WebM, H.264/VP8/VP9/AV1, HEVC): https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Formats/Containers · https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Formats/Video_codecs
