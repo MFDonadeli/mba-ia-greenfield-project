@@ -247,7 +247,7 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 - `POST /videos` com `{ filename: "a.mp4", mime_type: "video/mp4", size_bytes: 20000000 }` retorna `201` com `public_id` de 11 caracteres, `status: "draft"`, `part_size_bytes`, `part_count: 2` (com a parte padrão de 16 MiB) e `url_ttl_seconds`; a linha correspondente existe com `status = draft`.
 - `POST /videos` com `mime_type: "application/pdf"` retorna `415` com `error: "UNSUPPORTED_MEDIA_TYPE"`; com `size_bytes: 10737418241` retorna `400` com `error: "UPLOAD_TOO_LARGE"`.
 - Qualquer rota sem token retorna `401`; rotas sobre o `public_id` de vídeo de outro usuário retornam `404` com `error: "VIDEO_NOT_FOUND"`.
-- `POST /videos/:publicId/upload/part-urls` com `part_numbers: [0]`, ou com número acima de `part_count`, retorna `400` com `error: "INVALID_PART_NUMBER"`.
+- `POST /videos/:publicId/upload/part-urls` com `part_numbers: [0]` retorna `400` com `error: "VALIDATION_ERROR"` (DTO, `≥ 1`, per `phase-02-auth/TD-06`); com número acima de `part_count` retorna `400` com `error: "INVALID_PART_NUMBER"` (regra de serviço).
 - `PUT` de bytes nas URLs retornadas é aceito pelo storage, e `GET /videos/:publicId/upload/parts` lista essas partes com `part_number`, `size_bytes` e `etag`.
 - `POST /videos/:publicId/upload/complete` com uma parte faltando retorna `409` com `error: "UPLOAD_INCOMPLETE"`, e o vídeo continua `draft`.
 - `POST /videos/:publicId/upload/complete` com todas as partes retorna `202` com `status: "processing"`, e a fila `video-processing` passa a conter o job `process-{id}`.

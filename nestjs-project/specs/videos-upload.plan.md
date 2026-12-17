@@ -37,7 +37,7 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #1
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. POST /videos com token de A e body `{ "filename": "a.mp4", "mime_type": "video/mp4", "size_bytes": 20000000 }`
@@ -51,7 +51,7 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #2
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. POST /videos com token de A e `mime_type: "application/pdf"` (demais campos válidos)
@@ -71,7 +71,7 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #3
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. Chama, sem header `Authorization`: POST /videos; POST /videos/:publicId/upload/part-urls; GET /videos/:publicId/upload/parts; POST /videos/:publicId/upload/complete; DELETE /videos/:publicId/upload
@@ -81,7 +81,7 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #3
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. Com token de B, chama as quatro rotas sobre o `public_id` de A: part-urls com `{ "part_numbers": [1] }`; parts; complete; DELETE upload
@@ -99,19 +99,19 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #4
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. POST /videos/:publicId/upload/part-urls com token de A e `{ "part_numbers": [0] }`
-    - expect: status `400`, `error: "INVALID_PART_NUMBER"` ou `"VALIDATION_ERROR"` (o DTO exige `≥ 1`; aceitar o código que o DTO emitir)
+    - expect: status `400`, `error: "VALIDATION_ERROR"` (DTO, `≥ 1`)
   2. POST …/upload/part-urls com `{ "part_numbers": [3] }` (acima de `part_count`)
-    - expect: status `400`, `error: "INVALID_PART_NUMBER"`
+    - expect: status `400`, `error: "INVALID_PART_NUMBER"` (regra de serviço)
 
 #### 3.2. partes-enviadas-aparecem-na-listagem
 
 **Covers AC:** #5
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. POST …/upload/part-urls com token de A e `{ "part_numbers": [1, 2] }`
@@ -131,7 +131,7 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #6
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. Emite a URL e envia somente a parte 1 (16 MiB)
@@ -146,7 +146,7 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #7
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. Emite as URLs e envia as partes 1 (16 MiB) e 2 (1 KiB)
@@ -163,7 +163,7 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #8
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. Conclui o upload como em 4.2
@@ -181,7 +181,7 @@ Todas as rotas exigem JWT, pelo `JwtAuthGuard` global herdado. As operações so
 
 **Covers AC:** #9
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. Guarda `id` e `upload_id`; DELETE /videos/:publicId/upload com token de A

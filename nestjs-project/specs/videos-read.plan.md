@@ -39,7 +39,7 @@ As URLs só são emitidas com `status = ready`; nos outros estados a resposta é
 
 **Covers AC:** #1
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. GET /videos/{vProcessing.public_id} com token de A
@@ -53,7 +53,7 @@ As URLs só são emitidas com `status = ready`; nos outros estados a resposta é
 
 **Covers AC:** #2
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. GET /videos/{vReady.public_id} com token de A
@@ -70,7 +70,7 @@ As URLs só são emitidas com `status = ready`; nos outros estados a resposta é
 
 **Covers AC:** #3
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. GET /videos/{vReady.public_id}/playback-url com token de A
@@ -85,7 +85,7 @@ As URLs só são emitidas com `status = ready`; nos outros estados a resposta é
 
 **Covers AC:** #5
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. GET /videos/{vProcessing.public_id}/playback-url com token de A
@@ -101,7 +101,7 @@ As URLs só são emitidas com `status = ready`; nos outros estados a resposta é
 
 **Covers AC:** #4
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. GET /videos/{vReady.public_id}/download-url com token de A
@@ -115,7 +115,7 @@ As URLs só são emitidas com `status = ready`; nos outros estados a resposta é
 
 **Covers AC:** #5
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. GET /videos/{vProcessing.public_id}/download-url com token de A
@@ -129,7 +129,7 @@ As URLs só são emitidas com `status = ready`; nos outros estados a resposta é
 
 **Covers AC:** #6
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. Com token de B, chama GET /videos/{vReady.public_id}, …/playback-url e …/download-url
@@ -141,7 +141,7 @@ As URLs só são emitidas com `status = ready`; nos outros estados a resposta é
 
 **Covers AC:** #6
 **Source:** auto
-**Last sync:** 2026-12-17T23:47:16Z
+**Last sync:** 2026-12-17T23:53:33Z
 
 **Steps:**
   1. Chama GET /videos/{vReady.public_id}, …/playback-url e …/download-url sem header `Authorization`
