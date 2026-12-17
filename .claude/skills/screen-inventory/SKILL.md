@@ -226,7 +226,7 @@ Before dispatching any sub-agent, create both files on disk. All later operation
 **Paths (mode-dependent):**
 
 - Phase mode:
-  - Inventory: `docs/inventories/screen-inventory-phase-NN-[name-slug].md`
+  - Inventory: `docs/inventories/screen-inventory-phase-NN-[name-slug].md` (per the prefix rule in `plan-pipeline/SKILL.md` → Slug discovery)
   - Progress: `docs/inventories/screen-inventory-phase-NN-[name-slug].progress.md`
 - Task mode:
   - Inventory: `docs/tasks/task-{slug}/inventory.md`

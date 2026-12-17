@@ -24,7 +24,7 @@ If `mode` is present but not one of `phase` / `task`, abort with: `"inventory-di
 
 ## Inventory file resolution
 
-- **Phase mode:** lookup the exact path `docs/inventories/screen-inventory-phase-NN-{slug}.md` (no wildcard — `NN` is the zero-padded phase number from the caller, `{slug}` is the slice slug identifier):
+- **Phase mode:** lookup the exact path `docs/inventories/screen-inventory-phase-NN-{slug}.md` (per the prefix rule in `plan-pipeline/SKILL.md` → Slug discovery; no wildcard — `NN` is the zero-padded phase number from the caller, `{slug}` is the slice slug identifier):
   - **File absent** → return the missing-file placeholder (not an error — caller handles): `_No screen inventory — UI↔API sync deferred._`
   - **File present** → proceed.
 - **Task mode:** path is deterministic — `docs/tasks/task-{slug}/inventory.md`. If absent, return the missing-file placeholder above.

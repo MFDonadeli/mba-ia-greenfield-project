@@ -47,7 +47,7 @@ Before any heavy work, in order:
 1. **Slug resolution** (per `plan-pipeline/SKILL.md` unified lookup):
    - **Integer arg `NN`:** resolve via atomic Grep set-arithmetic (`S_phase ∩ S_NN`) per `plan-pipeline/SKILL.md` → Slug discovery → Phase mode integer arg `NN`. No per-file frontmatter iteration. On 0 matches abort with `"Run /research phase NN first"`; on ≥2 matches abort with `"Phase NN has multiple slices: <list>. Pass an explicit slice slug."`; on 1 match record its slug.
    - **Slug arg:** read `docs/decisions/technical-decisions-{slug}.md` frontmatter; require `scope_type: phase`; extract `NN` from `related_phases[0]`.
-   - Record slug and target directory `docs/phases/phase-NN-{slug}/`.
+   - Record slug and target directory `docs/phases/phase-NN-{slug}/` (per the prefix rule in `plan-pipeline/SKILL.md` → Slug discovery: a slug already prefixed `phase-NN-` is used as-is).
 
 2. **Directory bootstrap**: ensure `docs/phases/phase-NN-{slug}/` exists (create it with `mkdir -p` if missing). Do not touch its contents yet.
 

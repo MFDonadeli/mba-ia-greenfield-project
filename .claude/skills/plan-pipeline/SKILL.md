@@ -30,7 +30,7 @@ Every stage skill detects the mode from the argument format. Phase slicing means
 
 - **Integer arg `NN`** → **phase mode shortcut** — see "Slug discovery → Phase mode integer arg" below for the resolution algorithm.
 - **String arg `{slug}`** → **unified slug lookup**. Resolve via `docs/decisions/technical-decisions-{slug}.md`:
-  - Exists with `scope_type: phase` → **phase mode** (slice). Extract `NN` from `related_phases[0]`; target dir is `docs/phases/phase-NN-{slug}/`.
+  - Exists with `scope_type: phase` → **phase mode** (slice). Extract `NN` from `related_phases[0]`; target dir is `docs/phases/phase-NN-{slug}/` (per the prefix rule in Slug discovery).
   - Exists with `scope_type: ad-hoc` AND `docs/tasks/task-{slug}/` exists → **task mode**.
   - Doc does not exist → **task mode bootstrap** (treat arg as slug if it matches `^[a-z0-9-]+$`; otherwise treat as prose and auto-derive a slug, kebab-case, max 40 chars, confirming with the user before creating `docs/tasks/task-{slug}/`).
 
@@ -95,6 +95,10 @@ Every artifact is **owned by exactly one stage**. Other stages may read or patch
 ## Shared convention — Slug discovery
 
 Every stage skill needs the slug for its artifacts. Under the slicing model, **≥1 `scope_type: phase` docs may exist per `NN`** (one per slice). Discovery is **automatic** and mode-dependent:
+
+### Prefix rule — canonical phase name
+
+When the slug already starts with `phase-NN-` (`NN` = `related_phases[0]` zero-padded to two digits; e.g. slug `phase-03-videos` for phase 3), the canonical name is the slug itself — never prepend the prefix again (`phase-03-videos`, not `phase-03-phase-03-videos`). Otherwise the canonical name is `phase-NN-{slug}`. Every pattern written as `phase-NN-{slug}` (or `phase-NN-{sibling}`) in the pipeline skills and agents means this canonical name: the target directory (`docs/phases/{name}/`), the plan file (`{name}.md`), the frontmatter `name:`, the inventory file (`screen-inventory-{name}.md`) and any other derived path. Existing phases already follow this convention (`docs/phases/phase-02-auth/`, `name: phase-02-auth`).
 
 ### Phase mode integer arg `NN`
 
