@@ -1,12 +1,12 @@
 ---
 name: decisions-detail-reader
-description: Reads the decisions documents tied to a target phase or task and extracts, per decided TD, only the `**Recommendation:**` prose + `**Libraries:**` line. Returns a compact `## Decisions Detail for Phase NN` / `## Decisions Detail for Task {slug}` block ready for direct embedding in context.md. Use when a stage of the plan pipeline needs the per-TD prose that `/plan-build` consumes when drafting Technical actions, without loading full TD bodies into the main thread.
+description: Reads the decisions documents tied to a target phase or task and extracts, per decided TD, only the `**Recommendation:**` prose + `**Decision:**` / `**Note:**` lines + `**Libraries:**` line. Returns a compact `## Decisions Detail for Phase NN` / `## Decisions Detail for Task {slug}` block ready for direct embedding in context.md. Use when a stage of the plan pipeline needs the per-TD prose that `/plan-build` consumes when drafting Technical actions, without loading full TD bodies into the main thread.
 tools: Read, Grep, Glob
 ---
 
 # decisions-detail-reader
 
-Read-only subagent. Extracts only the prose the build pipeline consumes from each decided TD — `**Recommendation:**` and `**Libraries:**` — and returns a compact section the caller embeds in `context.md`.
+Read-only subagent. Extracts only the prose the build pipeline consumes from each decided TD — `**Recommendation:**`, `**Decision:**`, `**Note:**` (when present) and `**Libraries:**` — and returns a compact section the caller embeds in `context.md`.
 
 ## Input contract
 
@@ -57,11 +57,13 @@ If input is missing or malformed, abort with `"decisions-detail-reader requires 
 
      **Do NOT strip when no Option-X token is present (just a bolded name):**
      - `**Recommendation:** **Argon2id** — For a greenfield…` → keep verbatim (no `Option X` token to strip).
+   - **Decision.** Take the `**Decision:**` line verbatim (e.g., `**Decision:** A (BullMQ on Redis/Valkey)`). Always emitted — it states which option was chosen; when it diverges from the Recommendation, the Decision (and Note) prevail.
+   - **Note (optional).** Locate `**Note:**`; take its prose verbatim (concatenate soft-wrapped lines). If absent, **omit the line entirely** (no placeholder).
    - **Renders in marker (optional).** Locate `**Renders in:**`; take value verbatim (`ui-contracts` or `frontend-runtime`). If absent, **omit the line entirely** from output (no placeholder, no `—`) — downstream `plan-build` A2 filter computes default-by-inference; absence is semantically meaningful (caller infers from `ui_in_scope`).
    - **Libraries.** Locate `**Libraries:**`; take value verbatim. If absent, emit `**Libraries:** —`.
    - **Revisions block (optional).** Locate `**Revisions:**` line. If present, capture all bullet lines that follow (each `- YYYY-MM-DD — …` entry, including indented continuation lines for multi-line bullets) until the next blank line OR `---` separator OR next `**` field, whichever comes first. Preserve chronological order as written on disk (earliest first). If `**Revisions:**` is absent, omit the block entirely from output (no placeholder).
 
-   Never read other fields — Context, Options, Pros, Cons, and Decision itself stay on disk.
+   Never read other fields — Context, Options, Pros and Cons stay on disk.
 
 ## Output contract
 
@@ -73,16 +75,20 @@ Output is **two H2 sections**, in order. Both required in every successful respo
 ### {slug}/TD-01
 
 **Recommendation:** {prose, stripped of "Option X — " prefix}
+**Decision:** {letter (name), verbatim}
+**Note:** {prose, verbatim — only when present in source}
 **Libraries:** {libs, or —}
 
 ### {slug}/TD-02
 
 **Recommendation:** {prose}
+**Decision:** {verbatim}
 **Libraries:** —
 
 ### {slug}/TD-03
 
 **Recommendation:** {prose}
+**Decision:** {verbatim}
 **Libraries:** argon2
 
 **Revisions:**
@@ -92,13 +98,14 @@ Output is **two H2 sections**, in order. Both required in every successful respo
 ### {slug}/TD-04
 
 **Recommendation:** Adopt TanStack Query v5 globally as the data-fetching abstraction.
+**Decision:** A (TanStack Query v5)
 **Renders in:** frontend-runtime
 **Libraries:** @tanstack/react-query
 ```
 
 - **Ref** — `{slug}/TD-NN`; slug = filename minus `technical-decisions-` prefix and `.md` suffix.
 - **Ordering** — phase-scope doc first (its TDs in on-disk order), then ad-hoc docs (each doc's TDs in on-disk order). Matches `decisions-reader` ordering.
-- **Field order per TD** — `Recommendation` → `Renders in` (when present in source) → `Libraries` → `Revisions` (when block exists). The `Renders in` line is **omitted entirely** when `**Renders in:**` is absent from the source TD (no `—` placeholder; absence carries semantic meaning consumed downstream by `plan-build` A2 filter as default-by-inference). The Revisions block is **omitted entirely** when `**Revisions:**` is absent from the source TD; no `_None_` placeholder. **Source-position alignment:** the rendered field order matches the canonical TD body source order (`Recommendation → Decision → Renders in → Libraries → Revisions`) minus the `Decision` field which this agent does not emit. This avoids any cognitive friction or rearrangement during read+emit.
+- **Field order per TD** — `Recommendation` → `Decision` → `Note` (when present in source) → `Renders in` (when present in source) → `Libraries` → `Revisions` (when block exists). The `Note` line is **omitted entirely** when `**Note:**` is absent from the source TD. The `Renders in` line is **omitted entirely** when `**Renders in:**` is absent from the source TD (no `—` placeholder; absence carries semantic meaning consumed downstream by `plan-build` A2 filter as default-by-inference). The Revisions block is **omitted entirely** when `**Revisions:**` is absent from the source TD; no `_None_` placeholder. **Source-position alignment:** the rendered field order matches the canonical TD body source order (`Recommendation → Decision → Note → Renders in → Libraries → Revisions`). This avoids any cognitive friction or rearrangement during read+emit.
 - **Pending/superseded TDs** — omitted silently. No placeholder row.
 - **All TDs pending/superseded** — emit `_No decided TDs yet._` under the heading.
 
