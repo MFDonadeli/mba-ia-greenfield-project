@@ -191,7 +191,7 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 ### SI-03.5 — Expor endpoints de upload multipart (initiate, part-urls, parts, complete, abort)
 
 **Route:** POST /videos, POST /videos/:publicId/upload/part-urls, GET /videos/:publicId/upload/parts, POST /videos/:publicId/upload/complete, DELETE /videos/:publicId/upload
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-upload.plan.md`
 **Authorization:** Authenticated; operações sobre `:publicId` restritas ao dono (per `### Authorization Matrix`)
 
 **Description:** Implementa o fluxo de upload resumível de até 10GB em que os bytes vão direto ao storage:
@@ -378,7 +378,7 @@ Deliver the backend for "Upload e Processamento de Vídeos": a file storage serv
 ### SI-03.9 — Expor leitura do vídeo e URLs de reprodução e download
 
 **Route:** GET /videos/:publicId, GET /videos/:publicId/playback-url, GET /videos/:publicId/download-url
-**Test Specs:** _pending /plan-test-specs_
+**Test Specs:** see `nestjs-project/specs/videos-read.plan.md`
 **Authorization:** Owner only; URLs apenas com `status = ready` (per `### Authorization Matrix`)
 
 **Description:** Expõe ao dono o estado do ciclo `draft → processing → ready | failed` e as URLs assinadas de streaming progressivo (HTTP Range) e de download. Nenhum byte passa pela API.
