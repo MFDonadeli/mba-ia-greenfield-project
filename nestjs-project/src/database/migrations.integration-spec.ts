@@ -31,19 +31,38 @@ describe('Database migrations (integration)', () => {
 
     await dataSource.initialize();
 
-    await Promise.all([
-      ...MANAGED_TABLES.map((table) =>
-        dataSource.query(`DROP TABLE IF EXISTS "${table}" CASCADE`),
-      ),
-      dataSource.query(`DROP TABLE IF EXISTS "migrations" CASCADE`),
-    ]);
+    // Other suites build the schema with `synchronize: true`, which also creates
+    // enum types (`<table>_<column>_enum`). Dropping a table does not drop its
+    // enum type, so leftovers make `CREATE TYPE` in the migrations fail.
+    const enumTypes = await dataSource.query<{ typname: string }[]>(
+      `SELECT t.typname FROM pg_type t
+       JOIN pg_namespace n ON n.oid = t.typnamespace
+       WHERE n.nspname = 'public'
+         AND t.typtype = 'e'
+         AND t.typname LIKE ANY($1::text[])`,
+      [MANAGED_TABLES.map((table) => `${table}\\_%\\_enum`)],
+    );
+
+    // Run sequentially: a single pg client must not receive concurrent queries.
+    for (const table of [...MANAGED_TABLES, 'migrations']) {
+      await dataSource.query(`DROP TABLE IF EXISTS "${table}" CASCADE`);
+    }
+    for (const { typname } of enumTypes) {
+      await dataSource.query(
+        `DROP TYPE IF EXISTS "public"."${typname}" CASCADE`,
+      );
+    }
   });
 
   afterAll(async () => {
-    // The second test undoes the last migration, leaving token tables missing.
-    // Re-apply so the shared DB is fully migrated when subsequent suites run.
-    await dataSource.runMigrations();
-    await dataSource.destroy();
+    try {
+      // The second test undoes the last migration, leaving token tables missing.
+      // Re-apply so the shared DB is fully migrated when subsequent suites run.
+      await dataSource.runMigrations();
+    } finally {
+      // Always release the pool, otherwise a failure above leaves Jest hanging.
+      await dataSource.destroy();
+    }
   });
 
   it('should apply all migrations and create all four tables', async () => {
