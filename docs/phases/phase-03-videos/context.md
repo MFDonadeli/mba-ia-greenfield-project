@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-16T23:07:58-05:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-17T17:22:42-05:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-17T17:37:35-05:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-16T23:07:58-05:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-16T23:07:58-05:00"
   docs/phases/phase-02-auth/context.md: "2026-12-16T23:07:58-05:00"
@@ -45,6 +45,7 @@ sources_mtime:
 |-----|--------|-------|-------|--------|----------|-----------|
 | phase-03-videos/TD-01 | phase | Backend | Background Job Queue Technology | decided | A (BullMQ on Redis/Valkey) | bullmq, @nestjs/bullmq |
 | phase-03-videos/TD-02 | phase | Cross-layer | Resumable Large-File Upload Protocol (≤10GB, bytes never…) | decided | A (S3 multipart upload, per-part presigned URLs) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
+|     └─ Last revision: 2026-12-17 — Phase 03 delivery boundary (AMB-2): backend only (NestJS API + video worker + Compose s… | | | | | | |
 | phase-03-videos/TD-03 | phase | Cross-layer | Upload-Completion Signal and Processing Trigger | decided | A (client-driven `complete` endpoint) | — |
 | phase-03-videos/TD-04 | phase | Backend | Object-Storage Endpoints (Internal vs Public) and Env-Key… | decided | A (two endpoints, two S3 clients; `REDIS_*` added to env contract) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
 | phase-03-videos/TD-05 | phase | Backend | Bucket and Object-Key Layout and Access Policy | decided | A (single private bucket, per-video prefix by internal UUID) | — |
@@ -53,6 +54,7 @@ sources_mtime:
 | phase-03-videos/TD-08 | phase | Backend | Media Probing and Thumbnail Extraction: Invocation Strategy | decided | A (direct `child_process` ffprobe/ffmpeg via internal presigned URL) | — |
 | phase-03-videos/TD-09 | phase | Cross-layer | Unique Public Video Identifier (URL Strategy) | decided | A (random 64-bit base64url 11-char ID via `node:crypto`) | — |
 | phase-03-videos/TD-10 | phase | Cross-layer | Streaming and Download Delivery | decided | A (presigned GetObject: Range playback, download via content-disposition) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
+|     └─ Last revision: 2026-12-17 — Phase 03 access rule for playback/download URLs (AMB-1): owner only. The request is aut… | | | | | | |
 | phase-03-videos/TD-11 | phase | Backend | Video Status Lifecycle, Retry Policy and Abandoned Uploads | decided | A (linear `status` enum: draft → processing → ready \| failed) | — |
 | phase-03-videos/TD-12 | phase | Backend | Test Strategy for Storage, Queue and Worker | decided | A (real Compose services at integration/e2e, mocks at unit), with an adjustment | — |
 | phase-03-videos/TD-13 | phase | Backend | Accepted Video Input Policy (Containers and Codecs) | decided | B (worker-side ffprobe allowlist + coarse `video/*` check at initiate) | — |
@@ -97,6 +99,9 @@ _Source files:_
 - **Frontend side:** a part-upload loop (hand-written or an off-the-shelf S3-multipart uploader) talking to storage directly, while initiate/sign/list/complete/abort go through BFF Route Handlers.
 **Decision:** A (S3 multipart upload with per-part presigned URLs)
 **Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
+
+**Revisions:**
+- 2026-12-17 — Phase 03 delivery boundary (AMB-2): backend only (NestJS API + video worker + Compose services). "Upload de até 10GB funcional" is proven by e2e tests that play the client role against MinIO. The frontend side described in this TD (BFF Route Handlers for initiate/sign/list/complete/abort and the part-upload loop) is recorded as the contract for the phase that builds the screens. Rationale: the challenge statement defines this phase as backend, and Phase 03 has no screen bullet.
 
 ### phase-03-videos/TD-03
 
@@ -164,6 +169,9 @@ The queue keys follow the decided TD-01 Option A: `REDIS_HOST` / `REDIS_PORT` ar
 **Recommendation:** HTTP Range plus `206` from object storage meets "reprodução via streaming sem necessidade de download completo" for browser-playable files, with no new processing and no bytes through NestJS or Next.js. Download is the same primitive with a signed header override. **HLS is not necessary for this phase's bullets**: adopt it only if a later requirement asks for adaptive bitrate or codec normalization. Who may request a URL (owner vs public vs unlisted) is governed by the visibility rules of Phases 04/05. This phase defines the mechanism and limits issuance to videos whose processing is `ready`.
 **Decision:** A (Presigned `GetObject` URLs: progressive playback via HTTP Range, download via `response-content-disposition`)
 **Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
+
+**Revisions:**
+- 2026-12-17 — Phase 03 access rule for playback/download URLs (AMB-1): owner only. The request is authenticated by the inherited global JWT guard (`phase-02-auth/TD-02`) and checked for ownership (the video belongs to the user's channel). A non-owner gets a domain error mapped to 404, so existence is not revealed; no token → 401. URLs are issued only for videos with `status = ready`. Phases 04/05 widen access according to visibility (public/unlisted). Rationale: Phase 03 has no publication field, so every `ready` video is still unpublished and must not be reachable by anyone but its owner.
 
 ### phase-03-videos/TD-11
 

@@ -103,6 +103,9 @@ New since the plan was written: **BullMQ 6.0.0 (2026-07-30) added a PostgreSQL b
 
 **Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
 
+**Revisions:**
+- 2026-12-17 — Phase 03 delivery boundary (AMB-2): backend only (NestJS API + video worker + Compose services). "Upload de até 10GB funcional" is proven by e2e tests that play the client role against MinIO. The frontend side described in this TD (BFF Route Handlers for initiate/sign/list/complete/abort and the part-upload loop) is recorded as the contract for the phase that builds the screens. Rationale: the challenge statement defines this phase as backend, and Phase 03 has no screen bullet.
+
 ---
 
 ## TD-03: Upload-Completion Signal and Processing Trigger
@@ -382,6 +385,9 @@ The Compose file must pin something reproducible.
 **Decision:** A (Presigned `GetObject` URLs: progressive playback via HTTP Range, download via `response-content-disposition`)
 
 **Libraries:** @aws-sdk/client-s3, @aws-sdk/s3-request-presigner
+
+**Revisions:**
+- 2026-12-17 — Phase 03 access rule for playback/download URLs (AMB-1): owner only. The request is authenticated by the inherited global JWT guard (`phase-02-auth/TD-02`) and checked for ownership (the video belongs to the user's channel). A non-owner gets a domain error mapped to 404, so existence is not revealed; no token → 401. URLs are issued only for videos with `status = ready`. Phases 04/05 widen access according to visibility (public/unlisted). Rationale: Phase 03 has no publication field, so every `ready` video is still unpublished and must not be reachable by anyone but its owner.
 
 ---
 
