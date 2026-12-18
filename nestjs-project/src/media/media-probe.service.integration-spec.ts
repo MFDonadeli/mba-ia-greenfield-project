@@ -141,6 +141,9 @@ describe('MediaProbeService (integration)', () => {
     expect((error as UnreadableMediaError).failureReason).toBe(
       'UNREADABLE_MEDIA',
     );
+    // The presigned URL is a credential: it must not leak into the message.
+    expect((error as Error).message).not.toContain('X-Amz-Signature');
+    expect((error as Error).message).toContain('<input>');
   });
 
   it('should extract a JPEG thumbnail of at most 640 px from sample.mp4', async () => {

@@ -22,6 +22,7 @@ import { S3_INTERNAL_CLIENT } from '../src/storage/storage.constants';
 import { StorageService } from '../src/storage/storage.service';
 import { cleanAllTables } from '../src/test/create-test-data-source';
 import { Video } from '../src/videos/entities/video.entity';
+import { thumbnailStorageKey } from '../src/videos/videos.constants';
 import type { ProcessVideoJobData } from '../src/videos/videos.types';
 
 interface ErrorBody {
@@ -105,23 +106,39 @@ describe('videos-upload', () => {
   });
 
   // Release what each test left in storage and in the shared `bull` queue.
+  // The `video-worker` service may be consuming the same queue: wait for it
+  // to release the job before removing it, then delete the stored objects.
   afterEach(async () => {
     jest.restoreAllMocks();
     const videos = await videoRepository.find();
     for (const video of videos) {
+      await removeJobWhenSettled(`process-${video.id}`);
       if (video.upload_id) {
         await storage.abortMultipartUpload(video.storage_key, video.upload_id);
       }
-      await s3.send(
-        new DeleteObjectCommand({
-          Bucket: storage.bucket,
-          Key: video.storage_key,
-        }),
-      );
-      const job = await queue.getJob(`process-${video.id}`);
-      await job?.remove();
+      for (const key of [video.storage_key, thumbnailStorageKey(video.id)]) {
+        await s3.send(
+          new DeleteObjectCommand({ Bucket: storage.bucket, Key: key }),
+        );
+      }
     }
   });
+
+  async function removeJobWhenSettled(jobId: string): Promise<void> {
+    const deadline = Date.now() + 15000;
+    for (;;) {
+      const job = await queue.getJob(jobId);
+      if (!job) return;
+      if ((await job.getState()) !== 'active') {
+        await job.remove();
+        return;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`Job ${jobId} still active after 15s`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
 
   async function registerConfirmAndLogin(email: string): Promise<string> {
     let token = '';

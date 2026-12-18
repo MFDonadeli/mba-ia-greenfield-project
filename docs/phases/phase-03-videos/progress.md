@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 6/11 completed
+**SIs:** 7/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -63,9 +63,16 @@
   - Fixtures: sample.mp4 (17.8 KB), sample.webm (30.1 KB), sample.mov (17.9 KB), not-a-video.mp4 (4 KB), generated in the `nestjs-api` container (ffmpeg 5.1); commands in `test/fixtures/README.md`.
 
 ### SI-03.7 — Implementar o video-worker e o processamento do job process-video
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 12 passing (worker.module.spec 1, video.processor.spec 8, video.processor.integration-spec 3); unit+integration completa 37 suites/283; e2e completa 4 suites/62 (2× com o video-worker ativo); tsc e lint OK
+- **Observations:**
+  - Opções do `ConfigModule.forRoot` e do TypeORM extraídas para `src/config/config-module.options.ts` e `src/database/typeorm-options.factory.ts`, compartilhadas por AppModule e WorkerModule (sem duplicação de load/validação).
+  - WorkerModule registra `TypeOrmModule.forFeature([Video, Channel, User])`: com `autoLoadEntities`, só `Video` falhava no boot ("Entity metadata for Video#channel was not found").
+  - `tsconfig.build.json` passou a excluir `dist-worker` (sem isso o watch do worker reincluía o próprio output → TS5055). `dist/` e `dist-worker/` coexistem (verificado com `nest build` + worker em watch).
+  - Segurança: ffprobe/ffmpeg ecoam a URL de entrada no stderr; a URL pré-assinada (credencial) vazava para a mensagem de erro e para o `failedReason` do job no Valkey. `MediaProbeService` agora troca a URL por `<input>` (ajuste em arquivo da SI-03.6, com asserção nova no integration-spec de mídia).
+  - Cleanup do `test/videos-upload.e2e-spec.ts` ajustado: com o worker real consumindo o prefixo `bull`, `job.remove()` falhava com "locked by another worker"; agora espera o job sair de `active` antes de remover e apaga também o thumbnail. Os uploads e2e (bytes não-vídeo) terminam `failed`, como o spec já permite.
+  - ACs com o container real: `video-worker` sobe só com o contexto Nest (sem porta/HTTP); sample.mp4 → `ready` (2.000 s, 320×240, mp4/h264/aac) com thumbnail `image/jpeg`; not-a-video.mp4 → `failed`/`UNREADABLE_MEDIA` com `attemptsMade=1`; redelivery de vídeo `ready` não altera colunas (coberto no integration-spec). Dados de teste removidos (linhas, objetos, jobs).
+  - Unknown job name → `UnrecoverableError`; `duration_seconds` gravado com `toFixed(3)`; `onFailed` só grava `PROCESSING_FAILED` na última tentativa e apenas loga se a própria escrita falhar.
 
 ### SI-03.8 — Implementar a varredura de uploads abandonados e reenfileiramento
 - **Status:** pending

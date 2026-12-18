@@ -18,6 +18,15 @@ import type { FfprobeOutput } from './media.types';
 
 const JPEG_SOI = [0xff, 0xd8];
 const MAX_BUFFER_ERROR_CODE = 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+const REDACTED_INPUT = '<input>';
+
+/**
+ * ffprobe/ffmpeg echo the input in stderr. The input is a presigned URL (a
+ * bearer credential), so it must not reach error messages, logs or the job's
+ * `failedReason` stored in the queue.
+ */
+const redact = (stderr: Buffer, inputUrl: string): string =>
+  stderr.toString().split(inputUrl).join(REDACTED_INPUT).trim();
 
 interface RunOptions {
   timeoutMs: number;
@@ -55,7 +64,7 @@ export class MediaProbeService {
     );
     if (error) {
       throw new UnreadableMediaError(
-        `ffprobe exited with ${error.code ?? 'error'}: ${stderr.toString().trim()}`,
+        `ffprobe exited with ${error.code ?? 'error'}: ${redact(stderr, inputUrl)}`,
       );
     }
 
@@ -67,7 +76,7 @@ export class MediaProbeService {
     }
     if (!parsed.format) {
       throw new UnreadableMediaError(
-        stderr.toString().trim() || 'ffprobe output has no format',
+        redact(stderr, inputUrl) || 'ffprobe output has no format',
       );
     }
     return { format: parsed.format, streams: parsed.streams ?? [] };
@@ -101,7 +110,7 @@ export class MediaProbeService {
     );
     if (error) {
       throw new ThumbnailExtractionError(
-        `ffmpeg exited with ${error.code ?? 'error'}: ${stderr.toString().trim()}`,
+        `ffmpeg exited with ${error.code ?? 'error'}: ${redact(stderr, inputUrl)}`,
       );
     }
     if (

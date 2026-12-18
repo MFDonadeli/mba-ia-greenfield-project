@@ -13,3 +13,6 @@ export const processVideoJobId = (videoId: string): string =>
 
 export const originalStorageKey = (videoId: string): string =>
   `videos/${videoId}/original`;
+
+export const thumbnailStorageKey = (videoId: string): string =>
+  `videos/${videoId}/thumbnail.jpg`;

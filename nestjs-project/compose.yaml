@@ -17,6 +17,23 @@ services:
       minio:
         condition: service_healthy
 
+  # Video processing consumer (phase-03-videos/TD-07): same image, code and bind
+  # mount as the API, its own entrypoint, no HTTP server and no published ports.
+  video-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    command: ["npm", "run", "start:worker:dev"]
+    volumes:
+      - .:/home/node/app
+    depends_on:
+      db:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
   db:
     image: postgres:17
     ports:
