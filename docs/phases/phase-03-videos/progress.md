@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 3/11 completed
+**SIs:** 4/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -30,9 +30,14 @@
   - The integration spec uses throwaway buckets (`streamtube-test-*`) and empties/deletes them in `afterAll`; after the run MinIO had no leftover buckets. The dev bucket `streamtube-media` is created on the first app/worker boot.
 
 ### SI-03.4 — Criar entidade Video, migração e gerador de public_id
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 11 passing (public-id.util.spec, video.entity.integration-spec, migrations.integration-spec); full `npm test -- --runInBand` run twice in a row: 29 suites / 182 tests passing both times, with the migrations and video-entity suites in opposite orders across the two runs
+- **Observations:**
+  - Migration `1797553340558-CreateVideos.ts` generated with `migration:generate` (only Prettier formatting applied afterwards). `migration:run` → `migration:revert` → `migration:run` verified on the dev DB; CreateVideos left applied.
+  - `created_at`/`updated_at` use `timestamptz` as the Data Model specifies, unlike the existing tables (plain `TIMESTAMP`).
+  - `duration_seconds` (pg `numeric`) is typed `string | null` in the entity, like `size_bytes` (pg returns both as strings); conversion happens at the service boundary.
+  - `public_id` uniqueness uses a UNIQUE constraint (`unique: true`, same as `channels.nickname`), which Postgres backs with a unique index.
+  - `migrations.integration-spec.ts`: `videos` added to `MANAGED_TABLES`, `Video` added to the entity list, 3 migrations expected; the single revert test became two (CreateVideos, then CreateAuthTokens); `afterAll` still re-applies everything.
 
 ### SI-03.5 — Expor endpoints de upload multipart (initiate, part-urls, parts, complete, abort)
 - **Status:** pending
