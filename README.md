@@ -70,6 +70,9 @@ docker compose up -d
 # Instala dependências (apenas na primeira vez)
 docker compose exec nestjs-api npm install
 
+# Reinicia o worker (ele sobe antes de existir node_modules)
+docker compose restart video-worker
+
 # Cria o schema do banco (obrigatório — synchronize está desabilitado)
 docker compose exec nestjs-api npm run migration:run
 
