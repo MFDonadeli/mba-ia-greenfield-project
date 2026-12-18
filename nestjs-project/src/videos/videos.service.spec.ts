@@ -14,6 +14,7 @@ import {
   UploadIncompleteException,
   UploadTooLargeException,
   VideoNotFoundException,
+  VideoNotReadyException,
 } from './videos.exceptions';
 import { VideosService } from './videos.service';
 
@@ -26,6 +27,7 @@ const config = {
   uploadMaxBytes: 10737418240,
   uploadPartSizeBytes: PART_SIZE,
   uploadUrlTtlSeconds: 3600,
+  playbackUrlTtlSeconds: 21600,
 };
 
 function makeVideo(overrides: Partial<Video> = {}): Video {
@@ -39,6 +41,19 @@ function makeVideo(overrides: Partial<Video> = {}): Video {
     size_bytes: String(PART_SIZE + 1024),
     part_size_bytes: PART_SIZE,
     part_count: 2,
+    title: 'clip',
+    original_filename: 'Férias 2026.mp4',
+    mime_type: 'video/mp4',
+    duration_seconds: null,
+    width: null,
+    height: null,
+    container_format: null,
+    video_codec: null,
+    audio_codec: null,
+    failure_reason: null,
+    thumbnail_key: null,
+    created_at: new Date('2026-12-17T10:00:00Z'),
+    updated_at: new Date('2026-12-17T10:00:05Z'),
     ...overrides,
   });
 }
@@ -72,6 +87,7 @@ describe('VideosService', () => {
     listParts: jest.fn(),
     completeMultipartUpload: jest.fn(),
     abortMultipartUpload: jest.fn(),
+    presignGetObject: jest.fn(),
   };
   const queue = { add: jest.fn() };
   const updateExecute = jest.fn();
@@ -349,6 +365,126 @@ describe('VideosService', () => {
       expect(videoRepository.delete).toHaveBeenCalledWith({
         id: 'video-1',
         status: VideoStatus.DRAFT,
+      });
+    });
+  });
+
+  describe('read', () => {
+    const NOT_READY = [
+      VideoStatus.DRAFT,
+      VideoStatus.PROCESSING,
+      VideoStatus.FAILED,
+    ];
+
+    describe.each([
+      [
+        'getPlaybackUrl',
+        (s: VideosService) => s.getPlaybackUrl(USER_ID, PUBLIC_ID),
+      ],
+      [
+        'getDownloadUrl',
+        (s: VideosService) => s.getDownloadUrl(USER_ID, PUBLIC_ID),
+      ],
+    ] as const)('%s', (_name, call) => {
+      it.each(NOT_READY)(
+        'should reject a %s video with VIDEO_NOT_READY and sign nothing',
+        async (status) => {
+          videoRepository.findOne.mockResolvedValue(makeVideo({ status }));
+
+          await expect(call(service)).rejects.toBeInstanceOf(
+            VideoNotReadyException,
+          );
+          expect(storage.presignGetObject).not.toHaveBeenCalled();
+        },
+      );
+
+      it('should reject an unknown video with VIDEO_NOT_FOUND', async () => {
+        videoRepository.findOne.mockResolvedValue(null);
+
+        await expect(call(service)).rejects.toBeInstanceOf(
+          VideoNotFoundException,
+        );
+      });
+    });
+
+    it('should sign a public playback URL with the playback TTL and no disposition', async () => {
+      videoRepository.findOne.mockResolvedValue(
+        makeVideo({ status: VideoStatus.READY }),
+      );
+      storage.presignGetObject.mockResolvedValue('https://signed/original');
+      const before = Date.now();
+
+      const result = await service.getPlaybackUrl(USER_ID, PUBLIC_ID);
+
+      expect(storage.presignGetObject).toHaveBeenCalledWith(
+        'videos/video-1/original',
+        21600,
+        { audience: 'public', contentDisposition: undefined },
+      );
+      expect(result.url).toBe('https://signed/original');
+      const expiresAt = Date.parse(result.expires_at);
+      expect(expiresAt).toBeGreaterThanOrEqual(before + 21600 * 1000);
+      expect(expiresAt).toBeLessThanOrEqual(Date.now() + 21600 * 1000);
+    });
+
+    it('should sign the download URL with an attachment disposition for the original name', async () => {
+      videoRepository.findOne.mockResolvedValue(
+        makeVideo({ status: VideoStatus.READY }),
+      );
+      storage.presignGetObject.mockResolvedValue('https://signed/download');
+
+      await service.getDownloadUrl(USER_ID, PUBLIC_ID);
+
+      expect(storage.presignGetObject).toHaveBeenCalledWith(
+        'videos/video-1/original',
+        21600,
+        {
+          audience: 'public',
+          contentDisposition: `attachment; filename="Ferias 2026.mp4"; filename*=UTF-8''F%C3%A9rias%202026.mp4`,
+        },
+      );
+    });
+
+    it.each(NOT_READY)(
+      'should return thumbnail_url null for a %s video even with a thumbnail_key',
+      async (status) => {
+        videoRepository.findOne.mockResolvedValue(
+          makeVideo({ status, thumbnail_key: 'videos/video-1/thumbnail.jpg' }),
+        );
+
+        const result = await service.getOwnedVideo(USER_ID, PUBLIC_ID);
+
+        expect(result.thumbnail_url).toBeNull();
+        expect(result.status).toBe(status);
+        expect(storage.presignGetObject).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should sign the thumbnail of a ready video and map numeric columns', async () => {
+      videoRepository.findOne.mockResolvedValue(
+        makeVideo({
+          status: VideoStatus.READY,
+          thumbnail_key: 'videos/video-1/thumbnail.jpg',
+          duration_seconds: '2.000',
+          width: 320,
+          height: 240,
+        }),
+      );
+      storage.presignGetObject.mockResolvedValue('https://signed/thumb');
+
+      const result = await service.getOwnedVideo(USER_ID, PUBLIC_ID);
+
+      expect(storage.presignGetObject).toHaveBeenCalledWith(
+        'videos/video-1/thumbnail.jpg',
+        21600,
+        { audience: 'public' },
+      );
+      expect(result).toMatchObject({
+        thumbnail_url: 'https://signed/thumb',
+        size_bytes: PART_SIZE + 1024,
+        duration_seconds: 2,
+        width: 320,
+        created_at: '2026-12-17T10:00:00.000Z',
       });
     });
   });

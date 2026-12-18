@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 8/11 completed
+**SIs:** 9/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -86,9 +86,14 @@
   - Fora de escopo (anotado): os jobs concluídos ficam retidos no Valkey (padrão do BullMQ, sem `removeOnComplete`); o sweep acumula ~24 jobs/dia. Avaliar `removeOnComplete`/`removeOnFail` no template do scheduler e nos jobs `process-video` (este último interage com a detecção de estado terminal do sweep).
 
 ### SI-03.9 — Expor leitura do vídeo e URLs de reprodução e download
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** content-disposition.util.spec 5; videos.service.spec +17 casos de leitura; videos.service.integration-spec +2 (Range 206, Content-Disposition); test/videos-read.e2e-spec.ts 8 cenários (gerado de `specs/videos-read.plan.md`); unit+integration completa 40 suites/311; e2e completa 5 suites/70; tsc e lint OK
+- **Observations:**
+  - `GET /videos/:publicId` documenta só `200/401/404`: o plano lista `409` para as três rotas, mas o API Contract dessa rota não tem `409` (só playback/download emitem `VIDEO_NOT_READY`). Segui o contrato.
+  - Respostas tipadas por classes com `@ApiProperty` (`VideoResponseDto`, `SignedVideoUrlDto`) em `dto/video-response.dto.ts`; por serem explícitas, aparecem completas no `openapi.json` mesmo com o export via ts-node sem o plugin do swagger. Mapper puro em `src/videos/video-response.mapper.ts` (`size_bytes` e `duration_seconds` convertidos para número; o service assina o thumbnail).
+  - `buildContentDisposition`: o fallback ASCII remove acentos (NFKD), troca o resto fora de ASCII imprimível por `_` (inclusive CR/LF, evitando quebra de header) e escapa `"`/`\`; `filename*` também codifica `'()*` (RFC 5987).
+  - O e2e semeia vídeos direto pelo repositório e limpa as tabelas no `afterAll`: as linhas `processing` sem job seriam reenfileiradas pela varredura horária do `video-worker` em execução.
+  - `openapi.json` regenerado (+3 paths, schemas `VideoResponseDto` e `SignedVideoUrlDto`).
 
 ### SI-03.10 — Verificar o fluxo ponta a ponta com o video-worker real
 - **Status:** pending

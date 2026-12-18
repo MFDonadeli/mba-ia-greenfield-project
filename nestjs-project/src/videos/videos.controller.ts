@@ -21,6 +21,7 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ApiErrorEnvelope } from '../common/openapi/api-error-envelope.dto';
 import { InitiateUploadDto } from './dto/initiate-upload.dto';
 import { PartUrlsDto } from './dto/part-urls.dto';
+import { SignedVideoUrlDto, VideoResponseDto } from './dto/video-response.dto';
 import { VideosService } from './videos.service';
 import type {
   CompleteUploadResult,
@@ -50,6 +51,13 @@ const ApiNotDraft = () =>
   ApiResponse({
     status: 409,
     description: 'INVALID_VIDEO_STATUS — video is not draft',
+    schema: errorEnvelope,
+  });
+
+const ApiNotReady = () =>
+  ApiResponse({
+    status: 409,
+    description: 'VIDEO_NOT_READY — URLs are issued only when status is ready',
     schema: errorEnvelope,
   });
 
@@ -236,5 +244,70 @@ export class VideosController {
     @Param('publicId') publicId: string,
   ): Promise<void> {
     await this.videosService.abortUpload(user.sub, publicId);
+  }
+
+  @Get(':publicId')
+  @ApiOperation({
+    summary: 'Get a video owned by the caller',
+    description:
+      'Owner view of the video and its processing state (draft → processing → ready | failed). thumbnail_url is a presigned URL, present only when the video is ready.',
+  })
+  @ApiPublicIdParam()
+  @ApiResponse({
+    status: 200,
+    description: 'The video',
+    type: VideoResponseDto,
+  })
+  @ApiUnauthorized()
+  @ApiVideoNotFound()
+  getVideo(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<VideoResponseDto> {
+    return this.videosService.getOwnedVideo(user.sub, publicId);
+  }
+
+  @Get(':publicId/playback-url')
+  @ApiOperation({
+    summary: 'Get a presigned playback URL',
+    description:
+      'Presigned GetObject URL for progressive playback with HTTP Range (206) straight from storage. Owner only; the video must be ready.',
+  })
+  @ApiPublicIdParam()
+  @ApiResponse({
+    status: 200,
+    description: 'Playback URL and its expiry',
+    type: SignedVideoUrlDto,
+  })
+  @ApiUnauthorized()
+  @ApiVideoNotFound()
+  @ApiNotReady()
+  getPlaybackUrl(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<SignedVideoUrlDto> {
+    return this.videosService.getPlaybackUrl(user.sub, publicId);
+  }
+
+  @Get(':publicId/download-url')
+  @ApiOperation({
+    summary: 'Get a presigned download URL',
+    description:
+      'Same as the playback URL, with a signed Content-Disposition: attachment carrying the original file name (RFC 6266). Owner only; the video must be ready.',
+  })
+  @ApiPublicIdParam()
+  @ApiResponse({
+    status: 200,
+    description: 'Download URL and its expiry',
+    type: SignedVideoUrlDto,
+  })
+  @ApiUnauthorized()
+  @ApiVideoNotFound()
+  @ApiNotReady()
+  getDownloadUrl(
+    @CurrentUser() user: JwtPayload,
+    @Param('publicId') publicId: string,
+  ): Promise<SignedVideoUrlDto> {
+    return this.videosService.getDownloadUrl(user.sub, publicId);
   }
 }

@@ -12,9 +12,15 @@ import {
   VIDEO_PROCESSING_QUEUE,
 } from '../queue/queue.constants';
 import { StorageService } from '../storage/storage.service';
+import { buildContentDisposition } from './content-disposition.util';
 import { InitiateUploadDto } from './dto/initiate-upload.dto';
+import type {
+  SignedVideoUrlDto,
+  VideoResponseDto,
+} from './dto/video-response.dto';
 import { Video, VideoStatus } from './entities/video.entity';
 import { generatePublicId } from './public-id.util';
+import { toVideoResponse } from './video-response.mapper';
 import {
   MAX_PART_COUNT,
   MAX_PUBLIC_ID_ATTEMPTS,
@@ -31,6 +37,7 @@ import {
   UploadIncompleteException,
   UploadTooLargeException,
   VideoNotFoundException,
+  VideoNotReadyException,
 } from './videos.exceptions';
 import type {
   CompleteUploadResult,
@@ -241,6 +248,43 @@ export class VideosService {
     });
   }
 
+  async getOwnedVideo(
+    userId: string,
+    publicId: string,
+  ): Promise<VideoResponseDto> {
+    const video = await this.findOwned(userId, publicId);
+    const thumbnailUrl =
+      video.status === VideoStatus.READY && video.thumbnail_key !== null
+        ? await this.storage.presignGetObject(
+            video.thumbnail_key,
+            this.config.playbackUrlTtlSeconds,
+            { audience: 'public' },
+          )
+        : null;
+    return toVideoResponse(video, thumbnailUrl);
+  }
+
+  /** Progressive playback (HTTP Range / 206) straight from storage (TD-10). */
+  async getPlaybackUrl(
+    userId: string,
+    publicId: string,
+  ): Promise<SignedVideoUrlDto> {
+    const video = await this.findOwnedReady(userId, publicId);
+    return this.signOriginal(video);
+  }
+
+  /** Same primitive as playback, with a signed `attachment` disposition. */
+  async getDownloadUrl(
+    userId: string,
+    publicId: string,
+  ): Promise<SignedVideoUrlDto> {
+    const video = await this.findOwnedReady(userId, publicId);
+    return this.signOriginal(
+      video,
+      buildContentDisposition(video.original_filename),
+    );
+  }
+
   private async insertDraft(fields: Partial<Video>): Promise<Video> {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -297,6 +341,30 @@ export class VideosService {
       throw new InvalidVideoStatusException();
     }
     return video;
+  }
+
+  private async findOwnedReady(
+    userId: string,
+    publicId: string,
+  ): Promise<Video> {
+    const video = await this.findOwned(userId, publicId);
+    if (video.status !== VideoStatus.READY) {
+      throw new VideoNotReadyException();
+    }
+    return video;
+  }
+
+  private async signOriginal(
+    video: Video,
+    contentDisposition?: string,
+  ): Promise<SignedVideoUrlDto> {
+    const ttl = this.config.playbackUrlTtlSeconds;
+    const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
+    const url = await this.storage.presignGetObject(video.storage_key, ttl, {
+      audience: 'public',
+      contentDisposition,
+    });
+    return { url, expires_at: expiresAt };
   }
 
   private uploadIdOf(video: Video): string {

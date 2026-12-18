@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   DeleteObjectCommand,
   HeadObjectCommand,
@@ -25,6 +28,7 @@ import {
 } from '../test/create-test-data-source';
 import { User } from '../users/entities/user.entity';
 import { Video, VideoStatus } from './entities/video.entity';
+import { generatePublicId } from './public-id.util';
 import { VideosModule } from './videos.module';
 import { VideosService } from './videos.service';
 import type { ProcessVideoJobData } from './videos.types';
@@ -218,5 +222,73 @@ describe('VideosService (integration)', () => {
 
     expect(await inProgressUploadIds()).toEqual(before);
     expect(await videoRepository.count()).toBe(0);
+  });
+
+  describe('read URLs (real MinIO)', () => {
+    const SAMPLE = join(
+      __dirname,
+      '..',
+      '..',
+      'test',
+      'fixtures',
+      'sample.mp4',
+    );
+
+    async function readyVideo(): Promise<{ video: Video; bytes: Buffer }> {
+      const bytes = await readFile(SAMPLE);
+      const id = randomUUID();
+      const storageKey = `videos/${id}/original`;
+      await moduleRef
+        .get(StorageService)
+        .putObject(storageKey, bytes, 'video/mp4');
+      createdVideoIds.push(id);
+      const channel = await dataSource
+        .getRepository(Channel)
+        .findOneByOrFail({ user_id: userId });
+      const video = await videoRepository.save(
+        videoRepository.create({
+          id,
+          public_id: generatePublicId(),
+          channel_id: channel.id,
+          title: 'Férias 2026',
+          original_filename: 'Férias 2026.mp4',
+          mime_type: 'video/mp4',
+          size_bytes: String(bytes.length),
+          status: VideoStatus.READY,
+          storage_key: storageKey,
+          upload_id: null,
+          part_size_bytes: PART_SIZE,
+          part_count: 1,
+        }),
+      );
+      return { video, bytes };
+    }
+
+    it('should serve the first 1024 bytes as 206 through the playback URL', async () => {
+      const { video, bytes } = await readyVideo();
+
+      const { url } = await service.getPlaybackUrl(userId, video.public_id);
+      const res = await fetch(url, { headers: { Range: 'bytes=0-1023' } });
+
+      expect(res.status).toBe(206);
+      expect(res.headers.get('content-range')).toBe(
+        `bytes 0-1023/${bytes.length}`,
+      );
+      const body = Buffer.from(await res.arrayBuffer());
+      expect(body.equals(bytes.subarray(0, 1024))).toBe(true);
+    });
+
+    it('should return Content-Disposition attachment with the original name through the download URL', async () => {
+      const { video } = await readyVideo();
+
+      const { url } = await service.getDownloadUrl(userId, video.public_id);
+      const res = await fetch(url);
+      await res.arrayBuffer();
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-disposition')).toBe(
+        `attachment; filename="Ferias 2026.mp4"; filename*=UTF-8''F%C3%A9rias%202026.mp4`,
+      );
+    });
   });
 });
