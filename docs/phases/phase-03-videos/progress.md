@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 5/11 completed
+**SIs:** 6/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -52,9 +52,15 @@
   - The regenerated `openapi.json` has empty request-body schemas (`InitiateUploadDto`, `PartUrlsDto`). This is a pre-existing limitation: `openapi:export` runs under ts-node without the Swagger CLI plugin, and `LoginDto` etc. are also empty. Out of scope.
 
 ### SI-03.6 — Implementar sonda de mídia, allowlist de formatos e extração de thumbnail
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 61 passing (media-allowlist.spec 54, media-probe.service.integration-spec 7 with real ffprobe/ffmpeg over internal presigned MinIO URLs)
+- **Observations:**
+  - ffprobe 5.1 does not expose the Matroska `doctype` of `sample.webm`, so real WebM files are accepted through the plan's fallback (WebM-only codecs `vp8`/`vp9`/`av1` + `opus`/`vorbis` under `matroska,webm`). An explicit `doctype` other than `webm` is rejected.
+  - A timeout of ffprobe/ffmpeg raises `MediaToolTimeoutError` (transient → `PROCESSING_FAILED` after retries, per the Error Catalog), not `UNREADABLE_MEDIA`. A non-zero exit or JSON without `format` raises `UnreadableMediaError`. Timeouts (30 s probe / 60 s thumbnail) and `maxBuffer` limits live in `media.constants.ts`, and each method takes an optional timeout so the test can use 1 s.
+  - Cover art streams (`disposition.attached_pic = 1`) are not counted as the video stream. Every audio stream must be in the allowlist; `audio_codec` reports the first one.
+  - `thumbnailTimeSeconds(duration)` (= `min(1, duration/2)`, 0 when the duration is unknown) lives next to `evaluateMedia`, for the worker in SI-03.7.
+  - `-v error` was added to the ffmpeg thumbnail command (not in the plan's argument list) so stderr only carries errors; the output is unchanged.
+  - Fixtures: sample.mp4 (17.8 KB), sample.webm (30.1 KB), sample.mov (17.9 KB), not-a-video.mp4 (4 KB), generated in the `nestjs-api` container (ffmpeg 5.1); commands in `test/fixtures/README.md`.
 
 ### SI-03.7 — Implementar o video-worker e o processamento do job process-video
 - **Status:** pending
