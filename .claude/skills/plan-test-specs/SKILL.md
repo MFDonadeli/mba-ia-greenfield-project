@@ -14,7 +14,7 @@ The skill is **skippable**: legacy plans (frontmatter without `test_specs_aware:
 
 - Positional argument: phase number `NN` (phase mode) OR task slug (task mode).
 - Resolves the plan path same way `/implement` does:
-  - phase mode → `docs/phases/phase-{NN}-{slug}/phase-{NN}-{slug}.md`
+  - phase mode → `docs/phases/phase-{NN}-{slug}/phase-{NN}-{slug}.md` (per the prefix rule in `plan-pipeline/SKILL.md` → Slug discovery)
   - task mode → `docs/tasks/task-{slug}/task-{slug}.md`
 - No flags in v1. (`--analyze`, `--reconcile`, `--force-regen <scenario>` deferred to v2 — see § "Out-of-scope".)
 
