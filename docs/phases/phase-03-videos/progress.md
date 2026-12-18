@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 2/11 completed
+**SIs:** 3/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -21,9 +21,13 @@
   - Existing `env.validation.integration-spec.ts` `requiredEnv` fixture gained the three new required S3 keys; without them the pre-existing SWAGGER_ENABLED cases would fail on missing keys.
 
 ### SI-03.3 — Implementar StorageModule com clientes S3 interno e público
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 14 passing (storage.module.spec, storage.service.integration-spec)
+- **Observations:**
+  - `StorageModule` imports `ConfigModule.forFeature(storageConfig)` + `forFeature(appConfig)` (NODE_ENV via `app.nodeEnv`) so it is self-contained for the worker context; it destroys both S3 clients on `onApplicationShutdown`. Client construction lives in `src/storage/s3-client.factory.ts`.
+  - `listParts` takes an optional `pageSize` (maps to `MaxParts`) so the multi-page AC can be exercised against MinIO with 3 parts; callers omit it in production.
+  - `ensureBucket` also tolerates `BucketAlreadyOwnedByYou` (API and worker booting concurrently both try to create it).
+  - The integration spec uses throwaway buckets (`streamtube-test-*`) and empties/deletes them in `afterAll`; after the run MinIO had no leftover buckets. The dev bucket `streamtube-media` is created on the first app/worker boot.
 
 ### SI-03.4 — Criar entidade Video, migração e gerador de public_id
 - **Status:** pending
