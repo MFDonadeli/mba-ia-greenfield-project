@@ -12,6 +12,10 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+      valkey:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
 
   db:
     image: postgres:17
@@ -33,4 +37,35 @@ services:
       - "1025:1025"
       - "8025:8025"
 
+  # Queue backend for BullMQ (phase-03-videos/TD-01). noeviction: BullMQ keys must never be evicted.
+  valkey:
+    image: valkey/valkey:9.2.2
+    command: ["valkey-server", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
+  # Object storage (phase-03-videos/TD-06): Chainguard MinIO pinned by digest.
+  # latest-dev is the variant with a shell + wget (needed by the healthcheck; no curl in the image).
+  # Digest observed on 2026-12-17 (minio RELEASE.2026-12-14T00-10-59Z).
+  minio:
+    image: cgr.dev/chainguard/minio:latest-dev@sha256:57d8e2d52c1e4950d4f4d7311e81377749348150fe676ab7f48944570d2d6e73
+    command: ["server", "/data"]
+    environment:
+      - MINIO_ROOT_USER=${S3_ACCESS_KEY_ID}
+      - MINIO_ROOT_PASSWORD=${S3_SECRET_ACCESS_KEY}
+    ports:
+      - "9000:9000"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      # Self-probe from inside the minio container, so localhost is correct here.
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  minio-data:
