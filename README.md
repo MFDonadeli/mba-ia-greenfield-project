@@ -42,12 +42,12 @@ Contém os fundamentos visuais do StreamTube — tokens (cores, tipografia, espa
 O projeto é um monorepo baseado em containers Docker. Cada subprojeto sobe sua própria stack via `docker compose`.
 
 - **Frontend** (Next.js 16, App Router + React Server Components) — interface da plataforma. Segue o **modelo BFF**: o navegador nunca chama a API NestJS diretamente; todo tráfego passa por Route Handlers same-origin em `app/api/**`, que fazem proxy server-side para a API.
-- **API** (NestJS 11) — regras de negócio, autenticação (JWT + refresh token rotation), envio de e-mails e acesso ao banco.
-- **Database** (PostgreSQL 17) — usuários, canais e tokens de autenticação.
+- **API** (NestJS 11) — regras de negócio, autenticação (JWT + refresh token rotation), envio de e-mails e acesso ao banco. Emite URLs assinadas do storage para upload e reprodução; os bytes de vídeo vão direto entre o cliente e o storage, sem passar pela API.
+- **Database** (PostgreSQL 17) — usuários, canais, tokens de autenticação e vídeos.
 - **Email Service** (Mailpit) — captura os e-mails transacionais (confirmação de conta e recuperação de senha) em uma UI local.
-- **Video Worker** (FFmpeg) — processamento de vídeos *(planejado — Fase 03)*.
-- **Object Storage** (S3/MinIO) — arquivos de vídeo e thumbnails *(planejado — Fase 03)*.
-- **Message Queue** — fila de processamento de vídeos *(planejado — Fase 03)*.
+- **Video Worker** (FFmpeg) — serviço `video-worker`: mesmo código e imagem da API, outro entrypoint e sem servidor HTTP. Consome a fila, extrai duração e metadados com `ffprobe` e gera a thumbnail com `ffmpeg`.
+- **Object Storage** (S3/MinIO) — arquivos de vídeo e thumbnails. Localmente, serviço `minio` (API compatível com S3); em produção, S3.
+- **Message Queue** (Valkey + BullMQ) — fila `video-processing`, no serviço `valkey`.
 
 O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.mermaid`.
 
@@ -55,16 +55,23 @@ O diagrama de arquitetura completo (C4) está em `docs/diagrams/software-arch.me
 
 Os dois subprojetos têm stacks Docker **separadas**. Suba primeiro o backend, rode as migrations e depois o frontend.
 
-### 1. Backend (NestJS + PostgreSQL + Mailpit)
+### 1. Backend (NestJS + PostgreSQL + Mailpit + Valkey + MinIO + video-worker)
 
 ```bash
 cd nestjs-project
 
-# Sobe API, banco e Mailpit
+# Cria o .env a partir do exemplo (apenas na primeira vez; obrigatório:
+# o minio e a validação Joi da API dependem das chaves S3_*)
+cp .env.example .env
+
+# Sobe API, banco, Mailpit, Valkey, MinIO e o video-worker
 docker compose up -d
 
 # Instala dependências (apenas na primeira vez)
 docker compose exec nestjs-api npm install
+
+# Reinicia o worker (ele sobe antes de existir node_modules)
+docker compose restart video-worker
 
 # Cria o schema do banco (obrigatório — synchronize está desabilitado)
 docker compose exec nestjs-api npm run migration:run
@@ -80,6 +87,7 @@ Serviços disponíveis:
 | API NestJS | http://localhost:3000 |
 | PostgreSQL | `localhost:5432` (db/user/senha: `streamtube`) |
 | Mailpit (UI de e-mails) | http://localhost:8025 |
+| MinIO (API S3) | http://localhost:9000 (credenciais: `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` do `.env`) |
 | Swagger (opcional) | http://localhost:3000/api/docs — habilite com `SWAGGER_ENABLED=true` |
 
 ### 2. Frontend (Next.js)
@@ -106,11 +114,13 @@ A aplicação ficará disponível em **http://localhost:3001**.
 ```bash
 cd nestjs-project
 docker compose exec nestjs-api npm test               # unitários + integração
-docker compose exec nestjs-api npm run test:e2e       # end-to-end (HTTP via supertest)
+docker compose exec nestjs-api npm run test:e2e       # end-to-end (HTTP via supertest) — exige o video-worker rodando
 docker compose exec nestjs-api npm run test:cov       # cobertura
 ```
 
-Sufixos: `*.spec.ts` (unitário), `*.integration-spec.ts` (integração com banco real), `*.e2e-spec.ts` (end-to-end). Testes de integração/e2e rodam com `--runInBand`.
+Sufixos: `*.spec.ts` (unitário), `*.integration-spec.ts` (integração com banco real), `*.e2e-spec.ts` (end-to-end). Os scripts `npm test` e `npm run test:e2e` já rodam com `--runInBand` (as suítes de integração/e2e compartilham o banco); o `npm run test:cov` não, então use `npm run test:cov -- --runInBand`.
+
+O `npm run test:e2e` exige o `video-worker` rodando: o fluxo completo de vídeo (upload → processamento → reprodução) é testado contra o worker real e falha logo no início se ele não estiver conectado. Se ele não subiu com o `docker compose up -d`, rode `docker compose up -d video-worker`.
 
 ### Frontend (Vitest + Playwright)
 
@@ -173,7 +183,7 @@ green-field-ia-project/
 │   │   ├── config/                      # Configs namespaced (Joi)
 │   │   └── database/                    # data-source, migrations e seeds
 │   ├── test/                            # Testes e2e
-│   ├── compose.yaml                     # Docker Compose (API + PostgreSQL + Mailpit)
+│   ├── compose.yaml                     # Docker Compose (API + PostgreSQL + Mailpit + Valkey + MinIO + video-worker)
 │   └── Dockerfile.dev
 ├── next-frontend/                       # Frontend (Next.js 16, App Router)
 │   ├── app/                             # Rotas, layouts, páginas e Route Handlers BFF
