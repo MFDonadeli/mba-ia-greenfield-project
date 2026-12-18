@@ -9,6 +9,7 @@ import { StorageService } from '../storage/storage.service';
 import { Video, VideoStatus } from '../videos/entities/video.entity';
 import type { ProcessVideoJobData } from '../videos/videos.types';
 import { VideoProcessor } from './video.processor';
+import { VideosSweepService } from './videos-sweep.service';
 
 const VIDEO_ID = 'video-1';
 
@@ -63,6 +64,11 @@ describe('VideoProcessor', () => {
     putObject: jest.fn(),
   };
   const media = { probe: jest.fn(), extractThumbnail: jest.fn() };
+  const sweepService = {
+    sweep: jest.fn(() =>
+      Promise.resolve({ deletedDrafts: 0, requeuedVideos: 0 }),
+    ),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -82,6 +88,7 @@ describe('VideoProcessor', () => {
         { provide: DataSource, useValue: { transaction: jest.fn() } },
         { provide: StorageService, useValue: storage },
         { provide: MediaProbeService, useValue: media },
+        { provide: VideosSweepService, useValue: sweepService },
       ],
     }).compile();
     processor = moduleRef.get(VideoProcessor);
@@ -92,6 +99,15 @@ describe('VideoProcessor', () => {
       await expect(
         processor.process(makeJob({ name: 'something-else' })),
       ).rejects.toBeInstanceOf(UnrecoverableError);
+      expect(videoRepository.findOneBy).not.toHaveBeenCalled();
+    });
+
+    it('should dispatch sweep-abandoned-uploads to the sweep service', async () => {
+      await processor.process(
+        makeJob({ name: 'sweep-abandoned-uploads', data: {} as never }),
+      );
+
+      expect(sweepService.sweep).toHaveBeenCalledWith(expect.any(Date));
       expect(videoRepository.findOneBy).not.toHaveBeenCalled();
     });
 

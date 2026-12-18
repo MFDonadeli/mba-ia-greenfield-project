@@ -13,3 +13,9 @@ export const UNREADABLE_MEDIA: VideoFailureReason = 'UNREADABLE_MEDIA';
 export const INTERNAL_READ_URL_TTL_SECONDS = 15 * 60;
 
 export const THUMBNAIL_CONTENT_TYPE = 'image/jpeg';
+
+/** Drafts older than this are abandoned uploads (TD-11; matches TD-02's storage backstops). */
+export const ABANDONED_UPLOAD_TTL_HOURS = 24;
+
+/** `sweep-abandoned-uploads` runs hourly through a BullMQ job scheduler. */
+export const SWEEP_INTERVAL_MS = 60 * 60 * 1000;

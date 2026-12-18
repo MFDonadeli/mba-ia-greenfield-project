@@ -9,6 +9,7 @@ import { UnreadableMediaError } from '../media/media.errors';
 import type { MediaMetadata } from '../media/media.types';
 import {
   PROCESS_VIDEO_JOB,
+  SWEEP_ABANDONED_UPLOADS_JOB,
   VIDEO_PROCESSING_QUEUE,
 } from '../queue/queue.constants';
 import { StorageService } from '../storage/storage.service';
@@ -22,6 +23,10 @@ import {
   UNREADABLE_MEDIA,
   type VideoFailureReason,
 } from './worker.constants';
+import { VideosSweepService } from './videos-sweep.service';
+
+/** Every job of the queue: `process-video` carries a video; the sweep nothing. */
+type VideoProcessingJobData = ProcessVideoJobData | Record<string, never>;
 
 /**
  * Consumes `process-video`: probe → allowlist → thumbnail → `ready`, or
@@ -39,15 +44,24 @@ export class VideoProcessor extends WorkerHost {
     private readonly dataSource: DataSource,
     private readonly storage: StorageService,
     private readonly media: MediaProbeService,
+    private readonly sweepService: VideosSweepService,
   ) {
     super();
   }
 
-  async process(job: Job<ProcessVideoJobData>): Promise<void> {
-    if (job.name !== PROCESS_VIDEO_JOB) {
-      throw new UnrecoverableError(`Unknown job name: ${job.name}`);
+  async process(job: Job<VideoProcessingJobData>): Promise<void> {
+    switch (job.name) {
+      case PROCESS_VIDEO_JOB:
+        return this.processVideo(job as Job<ProcessVideoJobData>);
+      case SWEEP_ABANDONED_UPLOADS_JOB:
+        await this.sweepService.sweep(new Date());
+        return;
+      default:
+        throw new UnrecoverableError(`Unknown job name: ${job.name}`);
     }
+  }
 
+  private async processVideo(job: Job<ProcessVideoJobData>): Promise<void> {
     const { videoId } = job.data;
     const video = await this.videoRepository.findOneBy({ id: videoId });
     if (!video || video.status !== VideoStatus.PROCESSING) {

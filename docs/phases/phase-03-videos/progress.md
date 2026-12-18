@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 7/11 completed
+**SIs:** 8/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -75,9 +75,15 @@
   - Unknown job name → `UnrecoverableError`; `duration_seconds` gravado com `toFixed(3)`; `onFailed` só grava `PROCESSING_FAILED` na última tentativa e apenas loga se a própria escrita falhar.
 
 ### SI-03.8 — Implementar a varredura de uploads abandonados e reenfileiramento
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 19 passing nos testes do worker (videos-sweep.service.integration-spec 5, sweep.scheduler.integration-spec 1, video.processor.spec 9 com o novo caso de despacho do sweep, demais 4); unit+integration completa 39 suites/290; e2e completa 4 suites/62; tsc e lint OK
+- **Observations:**
+  - O delete de rascunho é condicionado a `status = 'draft'` (um `complete` concorrente não apaga um vídeo que já foi para `processing`). Job em estado `unknown` (sumiu entre `getJob` e `getState`) é tratado como ausente e recriado.
+  - `process()` virou um despacho por `job.name` (`process-video` → fluxo da SI-03.7; `sweep-abandoned-uploads` → `VideosSweepService.sweep(new Date())`; outro → `UnrecoverableError`).
+  - O teste de job `failed` residual cria a falha com um `Worker` manual (`processor: null`, `autorun: false`, `getNextJob` + `moveToFailed`), no prefixo `bull-test`, sem depender do worker real.
+  - ACs com o container real (prefixo `bull`): rascunho de 25h → linha apagada e `UploadId` fora de `ListMultipartUploads`; rascunho de 1h mantido com o mesmo `upload_id`; `processing` sem job → `process-{id}` criado e levado a `ready` pelo worker; `getJobSchedulers()` lista um único `sweep-abandoned-uploads` com `every=3600000` antes e depois de `docker compose restart video-worker`. O caso "job ainda waiting/active não duplica" ficou coberto pelo integration-spec (com o worker real o job é consumido na hora). Dados de teste removidos.
+  - Um scheduler `every` executa a primeira varredura já no boot do worker (log `Sweep: 0 abandoned draft(s) deleted, 0 video(s) re-enqueued`).
+  - Fora de escopo (anotado): os jobs concluídos ficam retidos no Valkey (padrão do BullMQ, sem `removeOnComplete`); o sweep acumula ~24 jobs/dia. Avaliar `removeOnComplete`/`removeOnFail` no template do scheduler e nos jobs `process-video` (este último interage com a detecção de estado terminal do sweep).
 
 ### SI-03.9 — Expor leitura do vídeo e URLs de reprodução e download
 - **Status:** pending

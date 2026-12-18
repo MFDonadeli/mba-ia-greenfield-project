@@ -10,7 +10,9 @@ import { StorageModule } from '../storage/storage.module';
 import { Video } from '../videos/entities/video.entity';
 import { Channel } from '../channels/entities/channel.entity';
 import { User } from '../users/entities/user.entity';
+import { SweepScheduler } from './sweep.scheduler';
 import { VideoProcessor } from './video.processor';
+import { VideosSweepService } from './videos-sweep.service';
 
 /**
  * The `video-worker` application context: the only consumer of the
@@ -30,6 +32,6 @@ import { VideoProcessor } from './video.processor';
     StorageModule,
     MediaModule,
   ],
-  providers: [VideoProcessor],
+  providers: [VideoProcessor, VideosSweepService, SweepScheduler],
 })
 export class WorkerModule {}
