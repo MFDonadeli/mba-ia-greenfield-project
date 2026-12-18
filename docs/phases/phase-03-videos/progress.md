@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 1/11 completed
+**SIs:** 2/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -11,9 +11,14 @@
   - Out of scope: the `db` service has no named volume (only the image's anonymous volume), so `docker compose down` + `up` (required by AC #5) starts Postgres with an empty database. Migrations were re-applied; the previous anonymous volume was left untouched on disk. Suggest a separate task to add a named volume for `db`.
 
 ### SI-03.2 — Configurar namespaces de storage e fila e registrar o módulo de fila
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 22 passing (env.validation.integration-spec, storage.config.spec, queue.module.spec + regression swagger.config.spec)
+- **Observations:**
+  - **Plan divergence (user-approved):** `@nestjs/bullmq` pinned to `11.0.5` instead of the plan's `12.0.2`. Reason: 12.x (and `@nestjs/bull-shared` 12.x) ships ESM-only (`"type": "module"`), and the project's Jest/ts-jest setup is CommonJS, so test suites cannot load it. 11.0.5 is CommonJS, peers `@nestjs/common`/`@nestjs/core` `^10 || ^11` and `bullmq` `^3 … ^6`. `bullmq` stays at `6.7.15`. Pending at phase close: Revision on `phase-03-videos/TD-01` + `library-refs.md` update (not edited now, to keep `/implement` freshness).
+  - **Plan divergence (user-approved):** added `ioredis@5.11.1` (not in the plan). `bullmq` 6 declares the Redis client as an optional peer (`ioredis >=5.0.0` or `redis >=5.0.0`) and fails at runtime without one. 6.2.0 was rejected by npm (ERESOLVE: `typeorm@0.3.28` peerOptional `ioredis ^5.0.4`); 5.11.1 satisfies both peers. Same phase-close follow-up as above.
+  - BullMQ 6 removed `Queue.client`; the raw client now lives on `queue.getBackend().client` with a narrowed `IRedisClient` type (no `keys`). `library-refs.md` does not mention this; the spec asserts prefixes through the public `toKey()`/`getJob()` API instead.
+  - `QueueModule` imports `ConfigModule.forFeature(queueConfig)` inside `forRootAsync` so it is self-contained (works without relying on the app-level global `load`).
+  - Existing `env.validation.integration-spec.ts` `requiredEnv` fixture gained the three new required S3 keys; without them the pre-existing SWAGGER_ENABLED cases would fail on missing keys.
 
 ### SI-03.3 — Implementar StorageModule com clientes S3 interno e público
 - **Status:** pending
