@@ -19,11 +19,11 @@ This is a monorepo with two main areas:
 See `docs/diagrams/software-arch.mermaid` for the full diagram. Key containers:
 
 - **Frontend** (Next.js) → calls API via REST, streams from Object Storage
-- **API** (Nest.js) → business rules, auth, reads/writes DB, uploads to storage, publishes jobs to queue, sends emails
-- **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage
+- **API** (Nest.js) → business rules, auth, reads/writes DB, issues presigned storage URLs (video bytes go straight between the client and storage, never through the API), publishes jobs to queue, sends emails
+- **Video Worker** (FFmpeg) → consumes jobs from queue, processes videos, updates DB and storage. Implemented as the `video-worker` Compose service: same NestJS codebase and image as the API, second entrypoint (`nestjs-project/src/worker.ts`), no HTTP server
 - **Database** (PostgreSQL) → users, channels, videos, comments, likes
-- **Object Storage** (S3/MinIO) → video files and thumbnails
-- **Message Queue** (TBD) → video processing job queue
+- **Object Storage** (S3/MinIO) → video files and thumbnails. Local development uses the `minio` Compose service (S3-compatible API)
+- **Message Queue** (Valkey + BullMQ) → video processing job queue (`video-processing`), backed by the `valkey` Compose service
 - **Email Service** (SMTP) → account confirmation and password recovery
 
 ## Docker Networking

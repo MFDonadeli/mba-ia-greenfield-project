@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 10/11 completed
+**SIs:** 11/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -107,6 +107,10 @@
   - `testTimeout` definido por suíte (`jest.setTimeout(90_000)`), sem alterar `test/jest-e2e.json`.
 
 ### SI-03.11 — Atualizar CLAUDE.md (raiz e nestjs-project) com a seção de vídeos
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** no tests (Docs) — 4/4 acceptance criteria verificados (grep + comandos de readiness executados como documentados); suíte completa sem regressão: unit+integration 40 suites/311, e2e 6 suites/73, tsc e lint OK
+- **Observations:**
+  - A pedido do usuário, o CLAUDE.md descreve o estado REAL do código, não o do plano: versões instaladas (`@nestjs/bullmq` 11.0.5, `bullmq` 6.7.15, `ioredis` 5.11.1, AWS SDK 3.1193.0, ffmpeg/ffprobe 5.1.9 da imagem Debian 12), só scripts de `package.json` e serviços do `compose.yaml` que existem (todo caminho e script citado foi conferido no disco), e a limitação conhecida do throttler global (10 req/min por rota) em `/videos` (polling frequente de `GET /videos/:publicId` recebe 429).
+  - Raiz: além do Message Queue (Valkey + BullMQ), `video-worker` e MinIO, corrigida a linha do API Container ("uploads to storage" → emite URLs pré-assinadas; os bytes não passam pela API).
+  - `nestjs-project/CLAUDE.md`: readiness de `valkey` (`valkey-cli ping`), `minio` (`curl …/minio/health/live` → 200) e `video-worker` (log `video-worker started`); lista de Services completa (inclui `mailpit`, que faltava); scripts `start:worker*`, `test:integration`, `openapi:export`; isolamento `QUEUE_PREFIX=bull-test` e exigência do `video-worker` no e2e; seção "Jest Configuration" atualizada com os setupFiles reais; nova seção "Videos" (módulos, endpoints, ciclo de status, allowlist, fila/worker, storage e `S3_ENDPOINT` vs `S3_PUBLIC_ENDPOINT`, chaves de ambiente com defaults do Joi, versões, limitações).
+  - Fora de escopo (anotado): `.env.example` não traz `UPLOAD_*`, `PLAYBACK_URL_TTL_SECONDS` nem `QUEUE_PREFIX` (todos têm default no Joi); a tabela de chaves do CLAUDE.md indica quais estão ou não no `.env.example`.
