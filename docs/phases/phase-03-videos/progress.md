@@ -1,6 +1,6 @@
 # phase-03-videos — Progress
 
-**Status:** in_progress
+**Status:** completed
 **SIs:** 11/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
@@ -114,3 +114,12 @@
   - Raiz: além do Message Queue (Valkey + BullMQ), `video-worker` e MinIO, corrigida a linha do API Container ("uploads to storage" → emite URLs pré-assinadas; os bytes não passam pela API).
   - `nestjs-project/CLAUDE.md`: readiness de `valkey` (`valkey-cli ping`), `minio` (`curl …/minio/health/live` → 200) e `video-worker` (log `video-worker started`); lista de Services completa (inclui `mailpit`, que faltava); scripts `start:worker*`, `test:integration`, `openapi:export`; isolamento `QUEUE_PREFIX=bull-test` e exigência do `video-worker` no e2e; seção "Jest Configuration" atualizada com os setupFiles reais; nova seção "Videos" (módulos, endpoints, ciclo de status, allowlist, fila/worker, storage e `S3_ENDPOINT` vs `S3_PUBLIC_ENDPOINT`, chaves de ambiente com defaults do Joi, versões, limitações).
   - Fora de escopo (anotado): `.env.example` não traz `UPLOAD_*`, `PLAYBACK_URL_TTL_SECONDS` nem `QUEUE_PREFIX` (todos têm default no Joi); a tabela de chaves do CLAUDE.md indica quais estão ou não no `.env.example`.
+
+### Final verification
+- **Status:** completed
+- **Tests:** `npm test` 40 suites/311 (2×) e `npm run test:e2e` 6 suites/73 (2×), ambos executados exatamente assim, sem flags extras, com o `video-worker` rodando; infra healthy; `migration:run` sem pendências; `tsc --noEmit` exit 0; `npm run lint` 0 erros (23 warnings pré-existentes em `src/auth/auth.service*.spec.ts`); `npm run build` OK (`dist/main.js`), `dist-worker/` preservado e `tsc -p tsconfig.worker.json` OK
+- **Observations:**
+  - **Correção da verificação final:** `npm run test:e2e` sem flags falhava (4/6 suites, 22/73 testes, nas duas tentativas) porque o script não tinha `--runInBand`, embora o CLAUDE.md dissesse "already configured": o Jest rodava as suites em processos paralelos sobre o mesmo banco (`duplicate key` / `violates foreign key constraint` vindos de 3 PIDs). Até a fase 02 só a suite de auth usava o banco; as 3 suites novas da fase 03 expuseram o problema. Com `-- --runInBand` passava 73/73.
+  - Como o critério de aceite do desafio cita literalmente `npm test` e `npm run test:e2e` (rodados sem flags pelo avaliador), e as suites de integração também compartilham o banco, os dois scripts passaram a incluir a flag: `"test": "jest --runInBand"` e `"test:e2e": "jest --config ./test/jest-e2e.json --runInBand"`.
+  - Os dois CLAUDE.md foram ajustados: `-- --runInBand` deixou de ser necessário nesses scripts, a explicação do porquê foi mantida, e foi anotado que `npm run test:cov` e invocações diretas de `npx jest` continuam precisando da flag à mão.
+  - Pendências do fechamento da fase (instrução do usuário): Revision no TD-01 e atualização do `library-refs.md` (`@nestjs/bullmq` 11.0.5 em vez de 12.0.2, `ioredis` 5.11.1, BullMQ 6 `getBackend().client` no lugar de `Queue.client`).

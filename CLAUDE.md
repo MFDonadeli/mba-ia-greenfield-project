@@ -71,6 +71,8 @@ If any of these fails, the task is not done — fix the underlying issue before 
 
 Every change must be tested. During development, run only the tests related to the modified code. Before finishing, always run the full test suite to ensure nothing is broken.
 
+In `nestjs-project/`, the full suite is `npm test` (unit + integration) plus `npm run test:e2e`, both run inside the `nestjs-api` container exactly as written, with no extra flags. Both scripts already pass `--runInBand`, because integration and e2e suites share one test database and fail with FK/unique violations when Jest runs them in parallel. `npm run test:e2e` also needs the `video-worker` service running. Details in `nestjs-project/CLAUDE.md` → "Test execution".
+
 ## Scope Limits
 
 - Work on **one feature, fix, or refactoring at a time** — do not mix scopes

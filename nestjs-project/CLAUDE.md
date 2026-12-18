@@ -75,10 +75,10 @@ npm run start:prod                       # Run compiled build
 npm run start:worker:dev                 # Video worker in watch mode (what the video-worker service runs; compiles to dist-worker/)
 npm run start:worker                     # Run the compiled worker (node dist-worker/worker)
 
-npm test                                 # Unit tests
+npm test                                 # Unit + integration tests (script runs jest --runInBand)
 npm run test:watch                       # Unit tests in watch mode
-npm run test:cov                         # Coverage report
-npm run test:e2e                         # End-to-end tests (always with --runInBand; needs the video-worker service running)
+npm run test:cov                         # Coverage report (NOT in band: append -- --runInBand)
+npm run test:e2e                         # End-to-end tests (script runs --runInBand; needs the video-worker service running)
 npm run test:integration                 # Only *.integration-spec.ts, in band
 npm run openapi:export                   # Regenerate openapi.json
 
@@ -98,14 +98,14 @@ curl http://localhost:3000
 
 ### Test execution
 
-Integration and e2e suites share a single test database. They **must** be run with `--runInBand`:
+Integration and e2e suites share a single test database, so they **must** run in band (one suite at a time). The `test` and `test:e2e` scripts in `package.json` already pass `--runInBand`, so run them as-is, with no extra flags:
 
 ```bash
-docker compose exec nestjs-api npm test -- --runInBand
-docker compose exec nestjs-api npm run test:e2e   # already configured
+docker compose exec nestjs-api npm test
+docker compose exec nestjs-api npm run test:e2e
 ```
 
-Parallel execution causes FK violations, deadlocks, and cross-suite contamination because suites truncate or seed shared tables concurrently.
+Parallel execution causes FK violations, deadlocks, and cross-suite contamination because suites truncate or seed shared tables concurrently (seen as `duplicate key` / `violates foreign key constraint` errors coming from several Jest worker processes). Keep `--runInBand` in those scripts. Any other Jest invocation that touches integration or e2e suites (e.g. `npm run test:cov`, or `npx jest ...` directly) needs `--runInBand` added by hand.
 
 Queue isolation and the video-worker:
 
