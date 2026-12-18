@@ -3,7 +3,7 @@ kind: phase
 name: phase-03-videos
 sources_mtime:
   docs/project-plan.md: "2026-12-16T23:07:58-05:00"
-  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-17T17:37:35-05:00"
+  docs/decisions/technical-decisions-phase-03-videos.md: "2026-12-17T23:03:39-05:00"
   docs/decisions/technical-decisions-openapi-docs-nestjs.md: "2026-12-16T23:07:58-05:00"
   docs/phases/phase-01-configuracao-base/context.md: "2026-12-16T23:07:58-05:00"
   docs/phases/phase-02-auth/context.md: "2026-12-16T23:07:58-05:00"
@@ -43,7 +43,8 @@ sources_mtime:
 
 | Ref | Source | Scope | Topic | Status | Decision | Libraries |
 |-----|--------|-------|-------|--------|----------|-----------|
-| phase-03-videos/TD-01 | phase | Backend | Background Job Queue Technology | decided | A (BullMQ on Redis/Valkey) | bullmq, @nestjs/bullmq |
+| phase-03-videos/TD-01 | phase | Backend | Background Job Queue Technology | decided | A (BullMQ on Redis/Valkey) | bullmq, @nestjs/bullmq, ioredis |
+|     └─ Last revision: 2026-12-17 — `ioredis` 5.11.1 added as the Redis client (optional peer of `bullmq` 6, `>=5.0.0`). Rationa… | | | | | | |
 | phase-03-videos/TD-02 | phase | Cross-layer | Resumable Large-File Upload Protocol (≤10GB, bytes never…) | decided | A (S3 multipart upload, per-part presigned URLs) | @aws-sdk/client-s3, @aws-sdk/s3-request-presigner |
 |     └─ Last revision: 2026-12-17 — Phase 03 delivery boundary (AMB-2): backend only (NestJS API + video worker + Compose s… | | | | | | |
 | phase-03-videos/TD-03 | phase | Cross-layer | Upload-Completion Signal and Processing Trigger | decided | A (client-driven `complete` endpoint) | — |
@@ -85,7 +86,11 @@ _Source files:_
 **Recommendation:** The volume (one job per upload plus one periodic sweep) does not justify a new stateful service, and Postgres 17 is already in Compose and in the production plan. B keeps the official `@nestjs/bullmq` integration (`@Processor`/`WorkerHost`, DI, `registerQueue`) and every reliability primitive this phase needs (`attempts` + exponential `backoff`, `UnrecoverableError`, idempotent `jobId`, stalled-job recovery, job schedulers). It also leaves a no-code-change exit to Redis (Option A) if load ever requires it. What is lost: maturity. The Postgres backend is under six months old. **Option C (pg-boss) is close to equivalent** in capability and is the conservative pick if the team does not want to depend on a backend this new. Then the cost is a small custom Nest provider instead of an official module. A and D add a service for no benefit at this scale. If B is chosen, pin an exact `bullmq` minor and run `runMigrations()` explicitly (not `migrate: true` at runtime) so schema changes are deliberate.
 **Decision:** A (BullMQ on Redis/Valkey)
 **Note:** Decision deliberately diverged from the Recommendation (B). The challenge statement requires real object-storage, queue and worker services running in Compose ("Não ter fila, worker e storage reais subindo no Compose" is an automatic fail). A dedicated queue service makes that explicit, and BullMQ's PostgreSQL backend is under six months old. Use `valkey/valkey` (BSD license) started with `maxmemory-policy noeviction`, as BullMQ requires. The queue env keys are added to the TD-04 contract.
-**Libraries:** bullmq, @nestjs/bullmq
+**Libraries:** bullmq, @nestjs/bullmq, ioredis
+
+**Revisions:**
+- 2026-12-17 — `@nestjs/bullmq` pinned to 11.0.5 instead of 12.0.2, with `bullmq` 6.7.15 (11.0.5 peers accept `bullmq` ^6 and `@nestjs/common` ^11). Rationale: 12.x is ESM-only and the project's Jest/ts-jest setup is CommonJS.
+- 2026-12-17 — `ioredis` 5.11.1 added as the Redis client (optional peer of `bullmq` 6, `>=5.0.0`). Rationale: `ioredis` 6.x conflicts with the `ioredis` peer `^5.0.4` of `typeorm` 0.3.28 (npm ERESOLVE); 5.11.1 satisfies both.
 
 ### phase-03-videos/TD-02
 

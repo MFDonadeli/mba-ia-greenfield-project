@@ -61,7 +61,11 @@ New since the plan was written: **BullMQ 6.0.0 (2026-07-30) added a PostgreSQL b
 
 **Note:** Decision deliberately diverged from the Recommendation (B). The challenge statement requires real object-storage, queue and worker services running in Compose ("Não ter fila, worker e storage reais subindo no Compose" is an automatic fail). A dedicated queue service makes that explicit, and BullMQ's PostgreSQL backend is under six months old. Use `valkey/valkey` (BSD license) started with `maxmemory-policy noeviction`, as BullMQ requires. The queue env keys are added to the TD-04 contract.
 
-**Libraries:** bullmq, @nestjs/bullmq
+**Libraries:** bullmq, @nestjs/bullmq, ioredis
+
+**Revisions:**
+- 2026-12-17 — `@nestjs/bullmq` pinned to 11.0.5 instead of 12.0.2, with `bullmq` 6.7.15 (11.0.5 peers accept `bullmq` ^6 and `@nestjs/common` ^11). Rationale: 12.x is ESM-only and the project's Jest/ts-jest setup is CommonJS.
+- 2026-12-17 — `ioredis` 5.11.1 added as the Redis client (optional peer of `bullmq` 6, `>=5.0.0`). Rationale: `ioredis` 6.x conflicts with the `ioredis` peer `^5.0.4` of `typeorm` 0.3.28 (npm ERESOLVE); 5.11.1 satisfies both.
 
 ---
 
