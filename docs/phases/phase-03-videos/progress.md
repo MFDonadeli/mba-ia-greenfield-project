@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 4/11 completed
+**SIs:** 5/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -40,9 +40,16 @@
   - `migrations.integration-spec.ts`: `videos` added to `MANAGED_TABLES`, `Video` added to the entity list, 3 migrations expected; the single revert test became two (CreateVideos, then CreateAuthTokens); `afterAll` still re-applies everything.
 
 ### SI-03.5 — Expor endpoints de upload multipart (initiate, part-urls, parts, complete, abort)
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** 38 passing for the SI: videos.service.spec (17), videos.module.spec (1), videos.service.integration-spec (4), videos-upload.e2e-spec (10 scenarios from `specs/videos-upload.plan.md`), plus a re-run of openapi-export.integration-spec. Full e2e suite: 4 suites / 62 tests passing.
+- **Observations:**
+  - Work restarted from scratch after a Windows reboot interrupted the SI; nothing from the first attempt had been written to disk.
+  - Fixed a bug left by SI-03.3 in `test/jest-e2e.json`: `rootDir` is `test/`, so the storage setup path must be `<rootDir>/../src/test/setup-storage-env.ts`. With the old path every e2e suite failed to start.
+  - `videos.constants.ts` and `videos.types.ts` were added (job options/ids, storage key and the response shapes); not listed in the plan, but they keep literals out of the service and controller.
+  - `initiateUpload` aborts the S3 multipart upload if the draft row cannot be saved (compensation, covered by an integration test). `part_count > 10000` (only reachable with a small configured part size) is rejected as UPLOAD_TOO_LARGE.
+  - If the enqueue fails after `draft → processing`, the video stays `processing` with no job; per TD-11 the sweep (SI-03.8) re-enqueues it.
+  - The global `ThrottlerGuard` from phase 02 (10 req/min per route) also applies to `/videos`. A 10 GiB upload needs about 7 `part-urls` calls, which fits within the limit, but the plan doesn't address throttling for videos. Out of scope; to be decided separately.
+  - The regenerated `openapi.json` has empty request-body schemas (`InitiateUploadDto`, `PartUrlsDto`). This is a pre-existing limitation: `openapi:export` runs under ts-node without the Swagger CLI plugin, and `LoginDto` etc. are also empty. Out of scope.
 
 ### SI-03.6 — Implementar sonda de mídia, allowlist de formatos e extração de thumbnail
 - **Status:** pending
