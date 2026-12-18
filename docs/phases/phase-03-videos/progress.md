@@ -1,7 +1,7 @@
 # phase-03-videos — Progress
 
 **Status:** in_progress
-**SIs:** 9/11 completed
+**SIs:** 10/11 completed
 
 ### SI-03.1 — Infra: subir valkey, minio e ffmpeg no ambiente Docker
 - **Status:** completed
@@ -96,9 +96,15 @@
   - `openapi.json` regenerado (+3 paths, schemas `VideoResponseDto` e `SignedVideoUrlDto`).
 
 ### SI-03.10 — Verificar o fluxo ponta a ponta com o video-worker real
-- **Status:** pending
-- **Tests:** pending
-- **Observations:** none
+- **Status:** completed
+- **Tests:** test/videos-flow.e2e-spec.ts 3 passing (com o `video-worker` do Compose); unit+integration completa 40 suites/311; e2e completa 6 suites/73; tsc e lint OK
+- **Observations:**
+  - Sinal de worker vivo: além do scheduler `sweep-abandoned-uploads` (que o plano indica), o `beforeAll` exige `queue.getWorkersCount() > 0`. O scheduler fica persistido no Valkey depois que o worker para, então sozinho não atenderia o AC "worker parado → falha no beforeAll". Verificado: com `docker compose stop video-worker`, a suíte falha em ~1,9 s com "video-worker não está rodando — docker compose up -d video-worker"; worker religado em seguida.
+  - `UPLOAD_PART_SIZE_BYTES=5242880` é definido só nesta suíte (antes do compile do AppModule, restaurado no `afterAll`), para não alterar o part size de 16 MiB que `videos-upload.e2e-spec.ts` assume. O teste confere `part_count = 3` na resposta da API para o blob de 11 MiB.
+  - O polling (500 ms, limite 60 s) limpa o `ThrottlerStorage` a cada iteração: o throttler global (10 req/min por rota) devolveria 429 num polling longo. Relacionado ao item fora de escopo já anotado (throttler global aplicado a /videos).
+  - O ciclo `draft → processing → ready` é observado pelas respostas HTTP (201 `draft`, 202 `processing`, polling até `ready`); o download confere byte a byte com `sample.mp4` e o `filename*` UTF-8.
+  - Limpeza no `afterAll`: espera o job sair de `active`, remove jobs, apaga original/thumbnail e limpa as tabelas. Sem sobras em banco, MinIO ou Valkey após a rodada completa.
+  - `testTimeout` definido por suíte (`jest.setTimeout(90_000)`), sem alterar `test/jest-e2e.json`.
 
 ### SI-03.11 — Atualizar CLAUDE.md (raiz e nestjs-project) com a seção de vídeos
 - **Status:** pending
